@@ -74,8 +74,15 @@ test("fab-cli/package-lock.json names the same license as fab-cli/package.json",
   assert.equal(lock.packages[""].license, readJson("fab-cli/package.json").license);
 });
 
-test("root LICENSE.md covers all packages, the older GPL-3.0 versions and the third-party parts", () => {
-  const text = readFileSync("LICENSE.md", "utf8");
+// GitHub reads a second licence file at the root as an unknown licence, and then
+// it does not show MIT for the repository.
+test("the repository root has only one licence file", () => {
+  const files = readdirSync(".").filter((f) => /^(un)?licen[sc]e|^copying/i.test(f));
+  assert.deepEqual(files, ["LICENSE"]);
+});
+
+test("docs/LICENSE.md covers all packages, the older GPL-3.0 versions and the third-party parts", () => {
+  const text = readFileSync("docs/LICENSE.md", "utf8");
   for (const part of [
     "fab-cli",
     "fab-app",
@@ -89,7 +96,7 @@ test("root LICENSE.md covers all packages, the older GPL-3.0 versions and the th
     "fab-cli/docs/references/",
     "Legend Story Studios",
   ]) {
-    assert.ok(text.includes(part), `root LICENSE.md must mention ${part}`);
+    assert.ok(text.includes(part), `docs/LICENSE.md must mention ${part}`);
   }
 });
 

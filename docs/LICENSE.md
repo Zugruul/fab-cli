@@ -1,8 +1,8 @@
 # Licence notes
 
-All packages in this repository have one licence: MIT. The full text is in [`LICENSE`](LICENSE). Each
-package has its own copy: [`fab-cli`](fab-cli/LICENSE), [`fab-app`](fab-app/LICENSE),
-[`pipeline`](pipeline/LICENSE) and [`manifest-schema`](manifest-schema/LICENSE).
+All packages in this repository have one licence: MIT. The full text is in [`LICENSE`](../LICENSE). Each
+package has its own copy: [`fab-cli`](../fab-cli/LICENSE), [`fab-app`](../fab-app/LICENSE),
+[`pipeline`](../pipeline/LICENSE) and [`manifest-schema`](../manifest-schema/LICENSE).
 
 In simple words (the licence text is what counts):
 

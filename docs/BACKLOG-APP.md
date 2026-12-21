@@ -36,7 +36,7 @@ unsplit). Every task cites its spec §s.
   (currently GPL-3.0 text) is replaced by a per-package licensing pointer so no repo-wide
   GPL claim survives; root README states the per-package licensing; user sign-off recorded on
   the fab-cli license choice. [§6.7]
-  Update 2026-12-21: `fab-cli` is MIT too; `LICENSE.md` now holds the licence notes.
+  Update 2026-12-21: `fab-cli` is MIT too; `docs/LICENSE.md` now holds the licence notes.
 
 ## E1 — Corpus → dataset pipeline (APP-010…019) — blockedBy: E0
 

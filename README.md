@@ -47,4 +47,4 @@ All packages in this repository are under the [MIT licence](LICENSE).
 
 MIT does not cover the parts that come from other people, such as the game's texts and pictures and the
 submodules. Versions of `fab-cli` before the change to MIT stay under GPL-3.0. See
-[`LICENSE.md`](LICENSE.md) for both.
+[`docs/LICENSE.md`](docs/LICENSE.md) for both.
