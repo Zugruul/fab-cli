@@ -16,10 +16,9 @@ The backend multiplexes three event names over that one stream:
 
 - **`message`** (the SSE default) — the full parsed game state.
 - **`typing`** / **`presence`** — lightweight opponent-activity signals that replaced older
-  polling endpoints (per the backend file's own comment: "This replaces the old CheckOpponentTyping
-  polling entirely").
+  polling endpoints.
 - **`hb`** — a payload-less heartbeat fired whenever 15s pass with nothing else to send
-  (`if ($currentRealTime - $lastSendTime >= 15)` in `` `third_party/talishar/GetUpdateSSE.php` ``);
+  (`` `third_party/talishar/GetUpdateSSE.php` ``);
   its only job is keeping the connection alive and resetting the FE watchdog's clock (see below).
 
 ## Parse pipeline: ParseGameState.ts → GameSlice
@@ -28,8 +27,8 @@ On `message`, the raw JSON passes through
 `` `third_party/talishar-fe/src/app/ParseGameState.ts` `` (613 lines) — a pure transform from the
 backend's wire shape into the FE's `GameState`/`Player`/`Card`/`CombatChainLink` model types
 (`` `third_party/talishar-fe/src/features/` ``), coercing loosely-typed fields (numeric strings,
-`0`/`1` flags) into real `number`/`boolean` values (e.g. `ParseCard()`'s `card.counters =
-input.counters ? Number(input.counters) : 0`).
+`0`/`1` flags) into real `number`/`boolean` values (for example, `ParseCard()` turns a missing counter value
+into zero).
 
 The result dispatches into Redux via `receiveGameState`
 (`` `third_party/talishar-fe/src/features/game/GameSlice.ts `` line 947, the `receiveGameState`
@@ -43,9 +42,9 @@ then branches:
 
 - First-ever error, before any message has arrived: one quick 500ms retry (covers a slow initial
   page load, not a real outage).
-- Any later error: exponential backoff, `Math.min(500 * 2^retryCount, 5000)` ms.
+- Any later error: exponential backoff from a 500ms base, doubled each time, 5s maximum.
 - Past `MAX_RETRIES = 5`: gives up on backoff, switches to a flat 10s retry cadence, and shows a
-  one-time "Connection to game server lost. Reconnecting..." toast.
+  one-time message that the connection is lost.
 
 ## Staleness watchdog
 

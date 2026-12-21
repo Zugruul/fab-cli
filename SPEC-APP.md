@@ -185,16 +185,14 @@ rectification → embedder (fast-tflite) → sqlite-vec KNN over printing vector
 - **6.7** THE SYSTEM SHALL resolve the repository's licensing inconsistency (LICENSE.md is
   GPL-3.0 while package.json declares ISC) as part of the restructure: per-package `license`
   fields and LICENSE files, with `fab-app` and `pipeline` under an App-Store-compatible
-  permissive license (default MIT — §16 Q10; GPL-3.0 is incompatible with App Store
-  distribution once third-party contributions exist). Because `fab-cli` remains GPL-3.0-only
-  (§16 Q10) while `fab-app` and `pipeline` are MIT and App-Store-bound, `fab-app` and
-  `pipeline` SHALL NEVER declare a workspace dependency on `fab-cli`, nor import its source,
-  in any package.json dependency field or application code. Any interaction between them
-  SHALL be process-boundary only (spawning the CLI as a subprocess) or via shared data files —
-  never a code-level dependency that would pull GPL-3.0-licensed code into an MIT-licensed,
-  App-Store-distributed binary. This is enforced structurally by `scripts/workspace.test.mjs`,
-  which asserts neither `fab-app/package.json` nor `pipeline/package.json` lists `fab-cli` in
-  any dependency field (keys or values).
+  permissive license (MIT — §16 Q10). All packages, `fab-cli` included, are MIT
+  since 2026-12-21. `fab-app` and `pipeline` SHALL NEVER declare a workspace dependency on
+  `fab-cli`, nor import its source, in any package.json dependency field or application code. Any
+  interaction between them SHALL be process-boundary only (spawning the CLI as a subprocess) or
+  via shared data files, so that the app and the pipeline stay separate from the command-line
+  tool. This is enforced structurally by `scripts/workspace.test.mjs`, which asserts neither
+  `fab-app/package.json` nor `pipeline/package.json` lists `fab-cli` in any dependency field
+  (keys or values).
 
 ## §7 Corpus → dataset pipeline (E1)
 
@@ -633,4 +631,4 @@ rectification → embedder (fast-tflite) → sqlite-vec KNN over printing vector
 | 7 | Android bring-up epic timing | user | scheduled after v1 iOS TestFlight ships; new epic added to this spec then |
 | 8 | Manifest cryptographic signing | user | not in v1 (NG11); revisit before public App Store release |
 | 9 | Runtime LoRA delivery (vs merged GGUF) | spec author | merged GGUF per release until llama.rn adapter defects are fixed upstream |
-| 10 | Repo/package licenses for public release (LICENSE.md is GPL-3.0, package.json says ISC — inconsistent today) | user | per-package licensing (APP-004, resolved 2026-08-01): `fab-cli` = GPL-3.0-only (LICENSE + package.json `license` field); `fab-app`/`pipeline` = MIT (LICENSE + package.json `license` field each); root LICENSE.md is a per-package pointer, no repo-wide GPL claim |
+| 10 | Repo/package licenses for public release (LICENSE.md was GPL-3.0, package.json said ISC) | user | MIT for all packages (resolved 2026-12-21; it replaces the APP-004 answer of 2026-08-01, which kept `fab-cli` on GPL-3.0-only): a LICENSE file and a package.json `license` field in each package and at the root; LICENSE.md lists the older versions and the parts that MIT does not cover |

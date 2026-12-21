@@ -12,68 +12,32 @@ share one implementation instead of two separate `Card` subclasses. Confirmed by
 of `third_party/talishar/Classes/CardObjects/HVYCards.php` lines 1–57 (the archetype's home) and its
 real consumers in `OMNCards.php` (e.g. `nebula_duality`, one of several duality base classes there).
 
-**Shape**: a plain (non-`Card`-extending) helper class, `windup`, constructed with `($cardID,
-$controller)` and held as a `public $archetype` property on the card's own base class:
+**Shape**: a plain (non-`Card`-extending) helper class, `windup`, constructed with the card ID and
+the controller, and held in the `archetype` property on the card's own base class
+([upstream](https://github.com/Talishar/Talishar/blob/ffaa1d4450e586581511c3b6a01b9675a58e4dfe/Classes/CardObjects/HVYCards.php#L3)). The helper answers the dual-mode questions for
+the card:
 
-```php
-class windup {
-  public $cardID;
-  public $controller;
-  function __construct($cardID, $controller) { ... }
-  function GetAbilityTypes($index = -1, $from = '-') { return "I,AA"; }             // Instant or Action Attack
-  function GetAbilityNames(...) { return GetEasyAbilityNames($this->cardID, ...); }
-  function GoesOnCombatChain($phase, $from) {
-    global $layers;
-    return ($phase == "B" && count($layers) == 0) || GetResolvedAbilityType($this->cardID, $from) == "AA";
-  }
-  function CanActivateAsInstant($index = -1, $from = '') { return ($from == "HAND"); }
-  function CardCost($from = '-') {
-    if (GetResolvedAbilityType($this->cardID, "HAND") == "I" && $from == "HAND") return 0;
-    return 3;
-  }
-  function AddPrePitchDecisionQueue($from, $index = -1, $facing="-") {
-    // presents a BUTTONINPUT choice between "play the ability" and "attack" before pitching,
-    // via SETABILITYTYPE / SETABILITYTYPEABILITY / SETABILITYTYPEATTACK DQ commands
-  }
-}
-```
+- **Which ability types exist** (`GetAbilityTypes`): both an instant and an attack action. This is the
+  archetype's core signal.
+- **Can it be used as an instant** (`CanActivateAsInstant`): only from the hand.
+- **Does it go on the combat chain** (`GoesOnCombatChain`): yes when the player chose the attack mode,
+  and also in the block phase when no layer is pending.
+- **What does it cost** (`CardCost`): nothing for the instant mode from hand, otherwise 3.
+- **Which mode does the player want** (`AddPrePitchDecisionQueue`): two buttons, ability or attack,
+  shown before the player pitches, so before the card commits to a mode.
 
-`GetAbilityTypes()` returning `"I,AA"` (Instant, Action Attack) is the archetype's core signal: the
-card can resolve either as a cheap instant-speed ability or as a full attack, and
-`AddPrePitchDecisionQueue()` is where the player is actually asked which, before the card commits to
-a mode.
-
-A real consumer (`OMNCards.php`'s `nebula_duality` base class, delegated to by
-`nebula_duality_red`/`_yellow`/`_blue` pitch variants):
-
-```php
-class nebula_duality extends BaseCard {
-  public $archetype;
-  function __construct($cardID, $controller = '-') {
-    $this->cardID = $cardID;
-    $this->controller = $controller;
-    $this->archetype = new windup($this->cardID, $this->controller);
-  }
-  function PlayAbility($damage, $target) {
-    DealArcane($damage, source:$this->cardID, player:$this->controller, resolvedTarget:$target);
-    return "";
-  }
-  function GetAbilityNames($index = -1, $from = '-', $foundNullTime = false, $layerCount = 0, $facing = "-", $allNames = false) {
-    return $this->archetype->GetAbilityNames($index, $from, $foundNullTime, $layerCount);
-  }
-  function CanActivateAsInstant($index = -1, $from = '') {
-    return $this->archetype->CanActivateAsInstant($index, $from);
-  }
-}
-```
+A real consumer is `nebula_duality` in `OMNCards.php`, the base class behind the red, yellow and blue
+versions ([upstream](https://github.com/Talishar/Talishar/blob/ffaa1d4450e586581511c3b6a01b9675a58e4dfe/Classes/CardObjects/OMNCards.php#L207)). It makes a `windup` object in its constructor. Its own ability is
+to deal arcane damage to a target. For the ability names and the instant question, it asks the
+`windup` object.
 
 The pattern: the card's own class implements its unique effect (`PlayAbility`/`ProcessAbility`)
 directly, but **delegates every generic dual-mode hook** (`GetAbilityNames`,
-`CanActivateAsInstant`, and friends) to `$this->archetype`, a shared `windup` instance — so the
+`CanActivateAsInstant`, and friends) to its `archetype`, a shared `windup` instance — so the
 "is this card an instant or an attack right now" logic lives in exactly one place
 (`HVYCards.php`) even though dozens of duality cards across many sets (`AHACards.php`,
-`IARCards.php`, `MPWCards.php`, `OMNCards.php`, `PENCards.php` all instantiate `new
-windup(...)`) use it.
+`IARCards.php`, `MPWCards.php`, `OMNCards.php`, `PENCards.php` all make a
+`windup`) use it.
 
 Second real worked example beyond `nebula_duality`: `Talishar/Talishar#1369` ("feat: implement
 Voltbound Duality (OMN077/078/079)") combines this archetype with the same modal choose-1 pattern

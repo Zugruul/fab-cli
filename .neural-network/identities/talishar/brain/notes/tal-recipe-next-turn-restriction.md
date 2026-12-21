@@ -16,25 +16,13 @@ direct code study while dossiering Warmonger's Diplomacy (TAL-024): the engine i
 card text always compiles down to exactly two calls, not a generic multi-target loop.
 
 **The real shape** (`third_party/talishar/CardDictionaries/DuskTillDawn/DTDShared.php`, the
-`warmongers_diplomacy_blue` case in the set's shared `PlayAbility()` dispatch, line 488):
-
-```php
-case "warmongers_diplomacy_blue":
-  WarmongersDiplomacy($otherPlayer);
-  AddDecisionQueue("ADDTHEIRNEXTTURNEFFECT", $otherPlayer, "<-");
-  WarmongersDiplomacy($currentPlayer);
-  AddDecisionQueue("ADDTHEIRNEXTTURNEFFECT", $currentPlayer, "<-");
-  return "";
-
-function WarmongersDiplomacy($player)
-{
-  AddDecisionQueue("SETDQCONTEXT", $player, "Choose if you want to make {{element|War|5}} or {{element|Peace|6}}");
-  AddDecisionQueue("BUTTONINPUT", $player, "War,Peace");
-  AddDecisionQueue("SETDQVAR", $player, "0", 1);
-  AddDecisionQueue("WRITELOG", $player, "Player $player chose <b>{0}</b>", 1);
-  AddDecisionQueue("PREPENDLASTRESULT", $player, "Warmongers");
-}
-```
+`warmongers_diplomacy_blue` case in the set's shared `PlayAbility()` dispatch,
+[upstream](https://github.com/Talishar/Talishar/blob/ffaa1d4450e586581511c3b6a01b9675a58e4dfe/CardDictionaries/DuskTillDawn/DTDShared.php#L489)): the case calls a helper,
+`WarmongersDiplomacy()`, first for the other player and then for the player who played the card. After
+each call it queues `ADDTHEIRNEXTTURNEFFECT` for that same player, with the result of the choice.
+The helper ([upstream](https://github.com/Talishar/Talishar/blob/ffaa1d4450e586581511c3b6a01b9675a58e4dfe/CardDictionaries/DuskTillDawn/DTDShared.php#L503)) shows a text and two
+buttons, War and Peace. It stores the answer, writes it to the game log, and puts a card-specific
+word in front of it.
 
 Three pieces make this work, none of which is covered by [[tal-recipe-modal-choose1]] (which
 documents the BUTTONINPUT-modal shape itself, correctly reused here, but nothing about applying the
@@ -43,21 +31,15 @@ result to a DIFFERENT player's FUTURE turn):
 1. **The same modal helper is called twice, once per player** — confirming the engine never has to
    handle more than two heroes; "starting with the hero to your left" is realized purely as
    call-order (`$otherPlayer` first, then `$currentPlayer`), not as an actual queue/list of heroes.
-2. **`PREPENDLASTRESULT ... "Warmongers"`** tags the chosen button value ("War"/"Peace") into an
+2. **`PREPENDLASTRESULT`** tags the chosen button value ("War"/"Peace") into an
    effect ID string (`WarmongersWar`/`WarmongersPeace`) — a naming convention, not a new mechanism.
 3. **`ADDTHEIRNEXTTURNEFFECT`** (`third_party/talishar/GameLogic.php` ~line 1324) is the genuinely
    new piece — a decision-queue command that registers the chosen effect for the OTHER player's
-   NEXT turn, not the current turn:
-   ```php
-   case "ADDTHEIRNEXTTURNEFFECT":
-     $numTurns = $player == $mainPlayer ? 2 : 1;
-     AddNextTurnEffect($parameter, $player, numTurns: $numTurns);
-     return "1";
-   ```
+   NEXT turn, not the current turn ([upstream](https://github.com/Talishar/Talishar/blob/ffaa1d4450e586581511c3b6a01b9675a58e4dfe/GameLogic.php#L1324)).
    It delegates to `AddNextTurnEffect()` (`third_party/talishar/CardLogic.php` line 187), the same
    `$nextTurnEffects` array `AddCurrentTurnEffect()`'s sibling mechanism promotes into
-   CurrentTurnEffects at the start of a turn — but the `$numTurns = $player == $mainPlayer ? 2 : 1`
-   branch is the sharp, non-obvious detail: because turn parity differs depending on whose turn it
+   CurrentTurnEffects at the start of a turn — but the number of turns
+   (two for the player whose turn it is, one for the other player) is the sharp, non-obvious detail: because turn parity differs depending on whose turn it
    currently is, the SAME player needs a different "how many turn-boundaries away" count depending
    on whether they're the player-to-move right now or not, to land on their own actual next turn
    rather than their opponent's. `ADDTHEIRNEXTTURNEFFECT` is used EXACTLY ONCE in the whole engine

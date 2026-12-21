@@ -13,46 +13,37 @@ increment site is not the card's own class — it's the shared `DealArcane()` re
 Confirmed by direct code study while dossiering Aether Dart (TAL-024).
 
 **The dealing side, minimal shape** — a card that deals direct arcane damage (no attack step, no
-combat chain) is a one-line call in the set's shared dictionary file, not its own `PlayAbility()`:
+combat chain) is one call in the set's shared dictionary file, not its own `PlayAbility()`. For the
+three Aether Darts, the set file picks the amount from the pitch colour (red 3, yellow 2, blue 1). It
+then calls `DealArcane()` with that amount and the target
+([upstream](https://github.com/Talishar/Talishar/blob/ffaa1d4450e586581511c3b6a01b9675a58e4dfe/CardDictionaries/Uprising/UPRWizard.php#L106), in
+`third_party/talishar/CardDictionaries/Uprising/UPRWizard.php`).
 
-```php
-// third_party/talishar/CardDictionaries/Uprising/UPRWizard.php (aether_dart_{red,yellow,blue})
-case "aether_dart_red": case "aether_dart_yellow": case "aether_dart_blue":
-  $damage = match($cardID) { "aether_dart_red" => 3, "aether_dart_yellow" => 2, default => 1 };
-  DealArcane($damage, 2, "PLAYCARD", $cardID, false, $currentPlayer, resolvedTarget: $target);
-  return "";
-```
-
-`DealArcane($damage, $target, $type, $source, $fromQueue, $player, $mayAbility, $limitDuplicates,
-$skipHitEffect, $resolvedTarget, ...)` (defined in
-`third_party/talishar/CardDictionaries/ArcaneRising/ARCWizard.php` line 221 — its canonical home is
-the Arcane Rising set file even though every wizard-class set calls it) queues a
-target-selection/damage-prevention decision-queue chain. The chain resolves through an
-`ARCANEHITEFFECT` case in `third_party/talishar/GameLogic.php` (~line 1710):
-
-```php
-case "ARCANEHITEFFECT":
-  if ($dqVars[0] > 0) ArcaneHitEffect($player, $parameter, $dqState[7], $dqVars[0]); //player, source, target, damage
-  if ($dqVars[0] > 0) IncrementClassState($player, $CS_ArcaneDamageDealt, $dqVars[0]);
-  return $lastResult;
-```
+`DealArcane()` ([definition](https://github.com/Talishar/Talishar/blob/ffaa1d4450e586581511c3b6a01b9675a58e4dfe/CardDictionaries/ArcaneRising/ARCWizard.php#L221), in
+`third_party/talishar/CardDictionaries/ArcaneRising/ARCWizard.php` — its canonical home is the Arcane
+Rising set file even though every wizard-class set calls it) queues a
+target-selection/damage-prevention decision-queue chain. Its arguments also cover the source, the
+damage type, optional ("may") damage and whether to skip hit effects. The chain ends in the
+`ARCANEHITEFFECT` step of `third_party/talishar/GameLogic.php`
+([upstream](https://github.com/Talishar/Talishar/blob/ffaa1d4450e586581511c3b6a01b9675a58e4dfe/GameLogic.php#L1708)). When damage was dealt, that step runs the arcane hit effects.
+Then it adds the damage to the dealing player's counter.
 
 **This is the concrete increment site for `$CS_ArcaneDamageDealt` (`third_party/talishar/Constants.php` line 361,
-`= 57`)** — it is NOT incremented inside the card's own class, and it is NOT the same counter as
+number 57)** — it is NOT incremented inside the card's own class, and it is NOT the same counter as
 `$CS_DamageDealt` (a separate constant used for non-combat, non-arcane damage — see
-`CoreLogic.php`'s `FinalizeDamage()`, which branches on `$type == "ARCANE"` vs `$type !== "COMBAT"`
+`CoreLogic.php`'s `FinalizeDamage()`, which looks at the damage type
 to decide which of `$CS_ArcaneDamageTaken`/`$CS_DamageDealt`/`$CS_PowDamageDealt` to touch). Three
 distinct arcane-specific counters exist side by side, each answering a different question:
 
 - `$CS_ArcaneDamageDealt` (57) — "how much arcane damage has THIS player dealt this turn" —
   incremented in the `ARCANEHITEFFECT` DQ case above. Read by e.g.
-  `third_party/talishar/CardLogic.php` line 2281 (`if (GetClassState($player,
-  $CS_ArcaneDamageDealt) > 0) PlayAura("runechant", $player);`) to gate a triggered aura.
+  `third_party/talishar/CardLogic.php` line 2281, which creates a Runechant only when the counter is
+  above zero.
 - `$CS_ArcaneDamageTaken` (19) — "how much arcane damage has THIS player received this turn" —
-  set inside `CoreLogic.php`'s `FinalizeDamage()` (`if ($type == "ARCANE")
-  $classState[$CS_ArcaneDamageTaken] += $damage;`), a different function from the increment above.
+  set inside `CoreLogic.php`'s `FinalizeDamage()` for
+  arcane damage only, a different function from the increment above.
 - `$CS_ArcaneDamageDealtToOpponent` (113) — opponent-scoped variant, incremented in the same
-  `FinalizeDamage()` only `if ($type == "ARCANE" && $player != $playerSource)`.
+  `FinalizeDamage()` only for arcane damage that comes from the other player.
 
 All three still follow the generic per-turn-counter shape documented in
 [[tal-recipe-classstate-counter]] (declared in `Constants.php`, zeroed in `ResetMainClassState()`,

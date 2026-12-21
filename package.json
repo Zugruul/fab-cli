@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.0.0",
   "description": "Monorepo root: fab-cli (FAB CLI), fab-app (companion mobile app), pipeline (training/artifact pipeline)",
-  "license": "SEE LICENSE IN LICENSE.md",
+  "license": "MIT",
   "scripts": {
     "gate": "npm run test:scripts && bash scripts/gate.sh",
     "clean:vite-cache": "node scripts/clean-vite-cache.mjs",

@@ -30,16 +30,16 @@ State reaches the client through one of two mechanisms:
 There's no database behind a running game (`` `third_party/talishar/CLAUDE.md` ``, "Project
 Overview") — state lives in `./Games/{gameName}/GameFile.txt`/`gamestate.txt`, a plain-text file
 where each line is a fixed positional "slot" (`\r\n`-separated) and multi-value slots are joined
-with `implode(" ", ...)`. The write side, `` `third_party/talishar/WriteGamestate.php` ``, spells
+by spaces. The write side, `` `third_party/talishar/WriteGamestate.php` ``, spells
 out over 90 of these lines explicitly; the read side,
 `` `third_party/talishar/ParseGamestate.php` ``'s `ParseGamestate()` (line 27), unpacks them back
-and treats `count($gamestateContent) >= 60` as evidence of file corruption.
+and treats fewer than 60 lines as evidence of file corruption.
 
 Neither side hits disk directly on the hot path: `WriteGamestate.php` also calls
 `WriteGamestateCache()`, and `ParseGamestate.php` prefers `ReadGamestateCache()` — both backed by
 APCu (`` `third_party/talishar/Libraries/CacheLibraries.php` `` lines 3–51), with a plain-file
 fallback when the `apcu` extension is absent. Writing itself is guarded by
-`flock($handler, LOCK_EX)`; if the lock can't be acquired the write is silently skipped and only
+an exclusive file lock; if the lock can't be acquired the write is silently skipped and only
 logged, so contention costs you a missed update rather than a crashed request.
 
 A new game's starting state comes from
@@ -57,9 +57,8 @@ followed by regular PHP runs the regular code *first*; code that must run after 
 inside another DQ command (historically `SPECIFICCARD`).
 
 **`Await`** (`` `third_party/talishar/DecisionQueue/AwaitEffects.php` ``) wraps DQs using a global
-`$dqVars` associative array instead of manually tracking `$lastResult`. Signature: `Await($player,
-$function, $returnName="LASTRESULT", $lastResultName="LASTRESULT", $subsequent=1, $final=false,
-$prepend=false, ...$args)`.
+`$dqVars` associative array instead of manually tracking `$lastResult`. See
+`decision-queue.md` for its arguments.
 
 ## Layer stack & CombatChain resolution
 
@@ -77,7 +76,7 @@ in every applicable modifier — the current turn's `$currentTurnEffects` plus e
 link recorded in `ChainLinks` (`` `third_party/talishar/Classes/ChainLinks.php` ``). A card taps
 into that resolution loop by implementing `CombatEffectActive`/`EffectPowerModifier` on its `Card`
 subclass (`` `third_party/talishar/Classes/Card.php` `` lines 106–113) — see `card-recipe.md` §3
-for the full hook signatures.
+for what each hook does.
 
 ## ClassState mechanism (3-file dance)
 

@@ -11,8 +11,7 @@ created: 2026-07-18
 | wc -l`, verified directly, matching `docs/TALISHAR-ARCHITECTURE.md`'s prior count — but this
 surface moves with every merged PR, so re-verify the count before quoting it as exact). All
 follow a shared shape: include `../HostFiles/Redirector.php` + `../Libraries/HTTPLibraries.php`,
-call `SetHeaders()` for CORS, decode `$_POST` from `json_decode(file_get_contents('php://input'),
-true)` (POST bodies are JSON, not form-encoded), return a `stdClass` response JSON-encoded.
+call `SetHeaders()` for CORS, read the POST body as JSON (it is not form-encoded), return a `stdClass` response JSON-encoded.
 
 Full file-by-file map, grouped by function:
 

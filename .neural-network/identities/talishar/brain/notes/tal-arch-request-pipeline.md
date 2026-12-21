@@ -12,16 +12,15 @@ pipeline before a response is serialized back: `ProcessInput.php`/`ProcessInputA
 `gameName`/`playerID`/`authKey`/`mode` as GET params, `include`s `GameLogic.php` and
 `Libraries/NetworkingLibraries.php` among others, then calls the actual dispatcher) →
 `ParseGamestate.php` (hydrates state from `./Games/{gameName}/GameFile.txt`, see
-[[tal-arch-gamefile-lifecycle]]) → the `ProcessInput($playerID, $mode, ...)` function itself — a
-large `switch ($mode)` — which is defined in `third_party/talishar/Libraries/NetworkingLibraries.php`
+[[tal-arch-gamefile-lifecycle]]) → the `ProcessInput()` function itself — a
+large switch over the mode — which is defined in `third_party/talishar/Libraries/NetworkingLibraries.php`
 (line 25), **not** `GameLogic.php` (`GameLogic.php` has no same-named dispatcher; verified via
 `grep -n "^function ProcessInput" Libraries/NetworkingLibraries.php GameLogic.php`, which only
 matches the former) — dispatching into `CardLogic.php`/`CoreLogic.php`/per-type ability files to
 apply the rules (`CardLogic.php` line 4 `include`s `CoreLogic.php`, whose ~181 functions —
 `EvaluateCombatChain`, combat-chain power/defense modifiers, start-turn/arsenal ability helpers,
 etc. — back `CardLogic.php`'s higher-level rules logic) → `WriteGamestate.php` (persists) →
-`GetNextTurn.php` → `BuildGameState.php` (`BuildGameStateResponse($gameName, $playerID,
-$authKey, ...)`, line 7 — serializes the outbound JSON). `third_party/talishar/CLAUDE.md`'s own
+`GetNextTurn.php` → `BuildGameState.php` (`BuildGameStateResponse()`, line 7 — serializes the outbound JSON). `third_party/talishar/CLAUDE.md`'s own
 "Architecture" section documents the overall shape; `ProcessInput.php` lines 1–46 confirm the four
 validated GET params.
 
@@ -29,8 +28,8 @@ validated GET params.
 `main`)**: `ProcessInput.php` (around lines 163–212, added by TAL-032's fix for #183) reads
 `expectedRevision`/`commandId` from the request when present, compares `expectedRevision` against
 the shmop cache row's revision counter (piece 1 — see [[tal-arch-shmop-cache-row]]) via
-`ReadCacheArray($gameName)`, and `exit`s with "Stale request" if they've diverged; if the request
-also carries a `commandId`, it hashes it (`hash('crc32b', ...)`) and stores it in cache piece 19
+`ReadCacheArray()`, and `exit`s with "Stale request" if they've diverged; if the request
+also carries a `commandId`, it hashes it (crc32b) and stores it in cache piece 19
 (player 1) / 20 (player 2), rejecting an exact repeat as "Duplicate request already processed."
 Requests without `expectedRevision` (replays, older callers) skip the check entirely. Per the
 code's own comment, this is explicitly a secondary, defense-in-depth layer — the FE's synchronous

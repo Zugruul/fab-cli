@@ -8,9 +8,9 @@ Used by `card-recipe.md`'s hook implementations.
 ## Core model
 
 DQ entries queue operations that run as soon as they can, pending user input. Primitives in
-`` `third_party/talishar/CardLogic.php` ``: `AddDecisionQueue($phase, $player, $parameter,
-$subsequent=0, $makeCheckpoint=0)` (line 286), `PrependDecisionQueue(...)`, `AddLayer($cardID,
-$player, $parameter, ...)` (line 269), `ProcessDecisionQueue()` (line 333, stashes the current turn
+`` `third_party/talishar/CardLogic.php` ``: `AddDecisionQueue()` (line 286; its
+optional fifth argument asks for an undo checkpoint), `PrependDecisionQueue()`, `AddLayer()` (line
+269), `ProcessDecisionQueue()` (line 333, stashes the current turn
 phase into `$dqState` and calls `ContinueDecisionQueue()` to advance).
 
 Each DQ entry has 4 fields:
@@ -34,12 +34,11 @@ From `` `third_party/talishar/New Developer Guide.md` ``'s "Common DQ Commands" 
 confirmed by call sites in `` `third_party/talishar/CardLogic.php` ``:
 
 - **`MULTIZONEINDICES`** — wraps `SearchMultizone`; returns a comma-separated MultiZone Index list
-  matching a search-syntax parameter (e.g. `"THEIRAURAS"`, `"THEIRCHAR:type=E;hasNegCounters=true"`
-  — real call sites at `` `third_party/talishar/CardLogic.php` `` lines 1107, 1120, 1228).
+  matching a search-syntax parameter (a zone name, optionally with conditions
+  on type, cost or counters — real call sites at `` `third_party/talishar/CardLogic.php` `` lines 1107, 1120, 1228).
 - **`(MAY)CHOOSEMULTIZONE`** — presents a choice from that index list to the player;
   `MAYCHOOSEMULTIZONE` lets the player pass. Returns the chosen MultiZone Index.
-- **`SETDQCONTEXT`** — sets the decision's helper/context text shown in the UI (e.g.
-  `AddDecisionQueue("SETDQCONTEXT", $player, "Choose_a_dagger_to_poke_with", 1)` —
+- **`SETDQCONTEXT`** — sets the decision's helper/context text shown in the UI (example:
   `` `third_party/talishar/CardLogic.php` `` line 1109). Context only persists for one choice; line
   696 clears it for static states that aren't `SETDQCONTEXT` itself.
 - **`MZREMOVE`** — takes a MultiZone Index, clears the object from its zone, returns its `$cardID`.
@@ -50,11 +49,11 @@ confirmed by call sites in `` `third_party/talishar/CardLogic.php` ``:
   runs its following block only if a prior DQ in the chain returned PASS (e.g. a declined
   `MAYCHOOSEMULTIZONE`); otherwise that block is skipped.
 - **`SPECIFICCARD`** — runs regular PHP after a DQ block, identified by a `$parameter` string naming
-  which card's logic to use. Largely superseded by `Await(..., final:true)` routing to a card's
+  which card's logic to use. Largely superseded by a last-step `Await` that goes to a card's
   `SpecificLogic()`.
 - **`PASSPARAMETER`** — passes `$parameter` through unchanged as `$lastResult` for the next DQ.
 - **`BUTTONINPUT`** — presents a comma-separated list of button choices to the player (e.g.
-  `"Draw_a_Card,Buff_Power,Go_Again"` in the `card-recipe.md` §2 skeleton); paired with `SHOWMODES`
+  the three mode names of the `card-recipe.md` §2 example); paired with `SHOWMODES`
   for the UI prompt in modal-card patterns.
 
 All commands here are cited in `` `third_party/talishar/New Developer Guide.md` `` and confirmed by
@@ -65,8 +64,7 @@ real usage in `` `third_party/talishar/CardLogic.php` ``.
 `` `third_party/talishar/DecisionQueue/AwaitEffects.php` `` wraps DQs to avoid manual `$lastResult`
 tracking, using a global associative array `$dqVars` for named variables instead.
 
-Signature (line 16): `Await($player, $function, $returnName="LASTRESULT",
-$lastResultName="LASTRESULT", $subsequent=1, $final=false, $prepend=false, ...$args)`.
+Arguments, in order ([definition](https://github.com/Talishar/Talishar/blob/ffaa1d4450e586581511c3b6a01b9675a58e4dfe/DecisionQueue/AwaitEffects.php#L16)):
 
 - `$player` — who may need to decide / is affected.
 - `$function` — a string naming a function in `AwaitEffects.php` (by convention suffixed `Await`,
@@ -82,7 +80,7 @@ $lastResultName="LASTRESULT", $subsequent=1, $final=false, $prepend=false, ...$a
 - `$final` — set `true` on the last Await in a sequence; clears `$dqVars` so future Awaits don't
   read stale state.
 - `$prepend` — insert at the front of the queue rather than the back.
-- `...$args` — keyword args passed to the Await function, replacing DQ's `$parameter`.
+- Any further keyword args go to the Await function, replacing DQ's `$parameter`.
 
 ## Await function catalog
 
@@ -99,32 +97,28 @@ DQ-era equivalent verb above where one exists (e.g. `MultiZoneIndices` ↔ `MULT
 
 ## Representative Await chain
 
-From `` `third_party/talishar/New Developer Guide.md` `` (a card revealing/searching/adding cards
-to hand from the deck):
+`` `third_party/talishar/New Developer Guide.md` `` shows a card that reveals deck cards, takes some of
+them to hand and deals damage ([upstream example](https://github.com/Talishar/Talishar/blob/ffaa1d4450e586581511c3b6a01b9675a58e4dfe/New%20Developer%20Guide.md#L84)). The chain does these steps, in this order:
 
-```php
-Await($this->controller, "DeckTopCards", "cardIDs", number:$numRevealed, subsequent:false);
-Await($this->controller, "RevealCards");
-Await($this->controller, $this->cardID, mode:"choose_cards");
-Await($this->controller, "MultiChooseDeck", "indices");
-Await($this->controller, "MultiRemoveDeck", "cardIDs");
-Await($this->controller, "MultiAddHand");
-Await($this->controller, $this->cardID, mode:"deal_arcane", target:$target);
-Await($this->controller, "ShuffleDeck", final:true);
-```
+1. Look at a number of cards from the top of the deck and store their IDs.
+2. Reveal those cards.
+3. Go to the card's own `SpecificLogic()` in a "choose cards" mode.
+4. Let the player choose from the deck cards, and store the choice.
+5. Take the chosen cards out of the deck and put them in the hand.
+6. Go to `SpecificLogic()` again, now in a "deal arcane damage" mode with a target.
+7. Shuffle the deck. This is the last step, so it also clears the stored variables.
 
 ## Modal choose-1 pattern
 
 For "choose 1 of N" modal effects: a `BUTTONINPUT` DQ (`SHOWMODES` for the UI prompt) combined with
-`Await(..., final:true)` and a `TRIGGER` layer, so the chosen effect resolves through
+a last-step `Await` and a `TRIGGER` layer, so the chosen effect resolves through
 `ProcessTrigger()` rather than directly inside `SpecificLogic()` — keeping resolution correctly
 ordered on the layer stack (`` `third_party/talishar/CLAUDE.md` ``, "Modal Choose-1 Pattern";
-confirmed against the real merged PR `Talishar/Talishar#1370`). Full worked skeleton in
+confirmed against the real merged PR `Talishar/Talishar#1370`). Full worked example in
 `card-recipe.md` §2/§6.
 
 ## Layer stack interaction
 
-DQ/Await sequences frequently push a `TRIGGER` layer (`AddLayer("TRIGGER", $player, $cardID,
-additionalCosts:...)`) rather than resolving inline — see `architecture.md`'s "Layer stack &
+DQ/Await sequences frequently push a `TRIGGER` layer (with `AddLayer()`) rather than resolving inline — see `architecture.md`'s "Layer stack &
 CombatChain resolution" section for how `` `third_party/talishar/Classes/Stack.php `` and
 `` `third_party/talishar/CombatChain.php` `` consume these pushed layers.

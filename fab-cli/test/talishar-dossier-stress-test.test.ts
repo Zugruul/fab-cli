@@ -59,15 +59,15 @@ const warmongersInput: DossierInput = {
       reason:
         "`third_party/talishar/Classes/CardObjects/DTDCards.php` (NOT UPRCards.php as originally " +
         "assumed) only has a commented-out, unimplemented `warmongers_diplomacy_blue` stub " +
-        '(`return "";` — a placeholder, never wired up). The card\'s REAL logic lives in the ' +
+        "(it returns an empty string — a placeholder, never wired up). The card's REAL logic lives in the " +
         "shared set-dictionary file `third_party/talishar/CardDictionaries/DuskTillDawn/DTDShared.php`: " +
         'a `case "warmongers_diplomacy_blue":` in the set\'s `PlayAbility()` dispatch (line 488) ' +
-        "calls a dedicated helper `WarmongersDiplomacy($player)` (defined line 503) TWICE — once " +
-        "for `$otherPlayer`, once for `$currentPlayer` — each followed by " +
-        '`AddDecisionQueue("ADDTHEIRNEXTTURNEFFECT", $player, "<-")`. `WarmongersDiplomacy()` ' +
+        "calls a dedicated helper `WarmongersDiplomacy()` (defined line 503) TWICE — once " +
+        "for the other player, once for the player of the card — each followed by an " +
+        "`ADDTHEIRNEXTTURNEFFECT` queue step for that player. `WarmongersDiplomacy()` " +
         'itself queues a `BUTTONINPUT` "War,Peace" modal (same DQ shape as ' +
         "`tal-recipe-modal-choose1`'s Astral Strike) and tags the chosen result with " +
-        '`PREPENDLASTRESULT ... "Warmongers"` so the effect ID written to CurrentTurnEffects ' +
+        "`PREPENDLASTRESULT` so the effect ID written to CurrentTurnEffects " +
         "becomes `WarmongersWar`/`WarmongersPeace`. Those effect IDs are then read back by " +
         "restriction checks scattered across `CardDictionary.php` (`CanAttack()` line 1539, " +
         "`CanPlayNAA()` line 1574), `CurrentEffectAbilities.php` (`EffectAttackRestricted()` " +
@@ -99,8 +99,8 @@ const aetherDartInput: DossierInput = {
       "Aether Dart (red) — Wizard Action, pitch 1 · cost 0 · defense 3, arcane 3, rarity Common, " +
       "set Uprising (UPR173). Yellow pitch (UPR174) deals 2 arcane damage, blue pitch (UPR175) " +
       "deals 1 arcane damage — cost/defense/type identical across all three pitch variants " +
-      "(confirmed by `third_party/talishar/CardDictionaries/Uprising/UPRWizard.php`'s " +
-      '`match($cardID) { "aether_dart_red" => 3, "aether_dart_yellow" => 2, default => 1 }`).',
+      "(confirmed by `third_party/talishar/CardDictionaries/Uprising/UPRWizard.php`, which picks " +
+      "the amount from the pitch colour).",
   },
   fabraryContext:
     "3 matches in Fabrary's card index (one per pitch): Action, Non-Attack, cost 0, defense 3, " +
@@ -113,14 +113,13 @@ const aetherDartInput: DossierInput = {
         "assumed) only has commented-out, unimplemented `aether_dart_{red,yellow,blue}` stubs. " +
         "The card's REAL logic lives in the shared set-dictionary file " +
         "`third_party/talishar/CardDictionaries/Uprising/UPRWizard.php` lines 105-108: a single " +
-        "case arm covering all three pitch IDs computes `$damage` via a `match()` on `$cardID`, " +
-        'then calls `DealArcane($damage, 2, "PLAYCARD", $cardID, false, $currentPlayer, ' +
-        "resolvedTarget: $target)` — no attack step, no combat chain, resolves as a direct-damage " +
+        "case arm covering all three pitch IDs picks the amount from the pitch, " +
+        "then calls `DealArcane()` with that amount and the target — no attack step, no combat chain, resolves as a direct-damage " +
         "instant/action. `DealArcane()` itself (defined " +
         "`third_party/talishar/CardDictionaries/ArcaneRising/ARCWizard.php` line 221) queues a " +
         "target-selection + damage-prevention decision-queue chain culminating in an " +
         "`ARCANEHITEFFECT` case (`third_party/talishar/GameLogic.php` line 1710) that calls " +
-        "`ArcaneHitEffect()` then `IncrementClassState($player, $CS_ArcaneDamageDealt, $dqVars[0])` " +
+        "`ArcaneHitEffect()` and then adds the damage to `$CS_ArcaneDamageDealt` " +
         "— this is the CONCRETE increment site for the dedicated arcane-damage-dealt counter " +
         "(confirmed genuinely new territory for the brain; see the minted tal-recipe note).",
     },
@@ -128,7 +127,7 @@ const aetherDartInput: DossierInput = {
       note: "tal-recipe-classstate-counter",
       reason:
         "documents the generic 3-file ClassState-declaration dance (Constants.php/StartHelper.php " +
-        "/call-site), which the `$CS_ArcaneDamageDealt = 57` constant (Constants.php line 361) " +
+        "/call-site), which the `$CS_ArcaneDamageDealt` constant (Constants.php line 361) " +
         "does follow, but it doesn't document arcane damage's own increment site (GameLogic.php's " +
         "ARCANEHITEFFECT case, not a card's own PlayAbility/ProcessTrigger) or the split between " +
         "$CS_ArcaneDamageDealt (self-dealt, checked by e.g. runechant aura trigger) and the " +

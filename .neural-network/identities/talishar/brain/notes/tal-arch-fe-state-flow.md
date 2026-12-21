@@ -18,12 +18,11 @@ connection, purely to keep the connection alive and reset the FE watchdog's cloc
 On `message`, the raw JSON passes through `third_party/talishar-fe/src/app/ParseGameState.ts` (613
 lines) — a pure transform from the backend's wire shape into the FE's `GameState`/`Player`/`Card`/
 `CombatChainLink` model types, coercing loosely-typed fields (numeric strings, `0`/`1` flags) into
-real `number`/`boolean` (e.g. `ParseCard()`'s `card.counters = input.counters ?
-Number(input.counters) : 0`). The result dispatches into Redux via the `receiveGameState` reducer
+real `number`/`boolean` (e.g. `ParseCard()` turns a missing counter value into zero). The result dispatches into Redux via the `receiveGameState` reducer
 case (`third_party/talishar-fe/src/features/game/GameSlice.ts` line 947), which merges into state
 via `mergeReceivedGameState()` (same file, line 291) — a hand-written merge (not a blind overwrite).
-For `playerOne`/`playerTwo` as a whole it's a shallow spread with the *incoming* payload winning
-(`{...prevGame.playerOne, ...payload.playerOne}`, lines 306-307) — i.e. the previous value is only
+For `playerOne`/`playerTwo` as a whole it's a shallow merge with the *incoming* payload winning
+(lines 306-307) — i.e. the previous value is only
 a fallback for fields the payload omits. But five specific player-identity fields get the opposite,
 **partial-authority** treatment layered on top (lines 309-318): `Name`, `isPatron`,
 `isContributor`, `isPvtVoidPatron`, `metafyTiers` are force-reset back to the *previous* Redux
@@ -50,9 +49,9 @@ scalar counts (`Health`, `ActionPoints`, `DeckSize`, `PitchRemaining`, `BanishCo
 **Reconnect behavior** (read directly from `GameStateHandler.tsx`, not inferred from a PR summary):
 `EventSource.onerror` closes the connection and bumps a retry counter. The very first error before
 any message has arrived gets one quick 500ms retry (covers slow initial page load, not a real
-outage); any later error backs off exponentially, `Math.min(500 * 2^retryCount, 5000)`ms, up to
+outage); any later error backs off exponentially from a 500ms base, doubled each time, 5s maximum, up to
 `MAX_RETRIES = 5`, after which it falls back to a flat 10s retry cadence and shows a one-time
-"Connection to game server lost. Reconnecting..." toast.
+message that the connection is lost.
 
 **Staleness watchdog**, independent of `onerror`: a `setInterval` every 10s compares `Date.now()`
 against `lastEventTimeRef` (bumped by every `message`/`typing`/`presence`/`hb` event) and forces a
