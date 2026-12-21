@@ -14,47 +14,25 @@ just the one BUFF/GOAGAIN pattern already covered by [[tal-recipe-base-card]]:
 
 1. **Flat modifier, mode-gated, non-persistent** (Astral Strike's `astral_strike_red`, see
    [[tal-recipe-base-card]]/[[tal-recipe-currentturneffect-suffix]]): `EffectPowerModifier`
-   branches on the suffix string and returns a fixed `2` or `0`; `IsCombatEffectPersistent` is not
+   gives 2 power for one suffix and none for the other; `IsCombatEffectPersistent` is not
    overridden, so the effect disappears once its chain link closes.
 
 2. **Flat modifier, always active, persistent** (`nights_embrace_blue`,
-   `third_party/talishar/Classes/CardObjects/AACCards.php`): overrides `IsCombatEffectPersistent($mode) { return true;
-   }` so the effect survives past its originating chain link, and gates `CombatEffectActive` on an
-   external game-state check rather than an internal mode flag:
-   ```php
-   function CombatEffectActive($parameter = '-', $defendingCard = '', $flicked = false) {
-     global $CombatChain;
-     return HasStealth($CombatChain->AttackCard()->ID());
-   }
-   function EffectPowerModifier($param, $attached = false) {
-     return 1;
-   }
-   ```
+   `third_party/talishar/Classes/CardObjects/AACCards.php`): overrides `IsCombatEffectPersistent` to say yes, so the
+   effect survives past its originating chain link. It gates `CombatEffectActive` on the game state,
+   not on an internal mode flag: the effect applies only while the attack on the chain has stealth.
+   The bonus is always 1 power ([upstream](https://github.com/Talishar/Talishar/blob/ffaa1d4450e586581511c3b6a01b9675a58e4dfe/Classes/CardObjects/AACCards.php#L209)).
 
 3. **Flat negative modifier, always active** (`FRAGMENT`,
    `third_party/talishar/Classes/CardObjects/OMNCards.php`) — a
-   debuff-style effect with no gating at all:
-   ```php
-   function CombatEffectActive($parameter = '-', $defendingCard = '', $flicked = false) {
-     return true;
-   }
-   function EffectPowerModifier($param, $attached = false) {
-     return -2;
-   }
-   ```
+   debuff-style effect with no gating at all. It always applies and takes away 2 power
+   ([upstream](https://github.com/Talishar/Talishar/blob/ffaa1d4450e586581511c3b6a01b9675a58e4dfe/Classes/CardObjects/OMNCards.php#L805)).
 
 4. **Dynamic modifier carried through `$param` itself** (`auric_shards_red`,
-   `third_party/talishar/Classes/CardObjects/OMNCards.php`) — the modifier amount isn't a fixed literal at all; the
-   caller passes the amount as the effect parameter and `EffectPowerModifier` just parses it back
-   out:
-   ```php
-   function EffectPowerModifier($param, $attached = false) {
-     return intval($param);
-   }
-   ```
-   (`auric_shards_red`'s `EntersArenaAbility()` calls `$this->baseCard->PlayAbility(4)`, so `4` is
-   what eventually flows into `$param` here — the numeric value is chosen at the call site, not
-   hardcoded in the modifier hook.)
+   `third_party/talishar/Classes/CardObjects/OMNCards.php`) — the modifier amount isn't fixed in the hook at all. The
+   caller passes the amount as the effect parameter, and `EffectPowerModifier` returns that same
+   value as a number ([upstream](https://github.com/Talishar/Talishar/blob/ffaa1d4450e586581511c3b6a01b9675a58e4dfe/Classes/CardObjects/OMNCards.php#L1290)). For `auric_shards_red`, its `EntersArenaAbility()`
+   passes 4, so the bonus is 4.
 
 Takeaway for new cards: pick the shape that matches the rules text before writing the hooks —
 "always on for the rest of combat" needs `IsCombatEffectPersistent`, "scales with something"

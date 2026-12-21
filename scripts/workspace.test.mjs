@@ -48,53 +48,61 @@ test("fab-cli/package.json still declares its bin entry", () => {
   assert.ok(pkg.bin && pkg.bin["fab-cli"], "fab-cli/package.json must keep its bin entry");
 });
 
-// Per-package licensing (APP-004): fab-cli stays GPL-3.0 (human decision,
-// recorded 2026-08-01, docs/spec-deltas/APP-004.md); fab-app and pipeline are
-// MIT (App-Store-bound). Each package's license field must match its LICENSE
-// file, and the root LICENSE.md must no longer make a repo-wide GPL claim.
+// Licensing: every package and the root are MIT (user decision of 2026-12-21; it
+// replaces the APP-004 choice of GPL-3.0-only for fab-cli). Each LICENSE file
+// must be the same MIT text, and its copyright line must lead to the original
+// repository, so that each copy or fork keeps the attribution.
 
-test("fab-cli/package.json declares GPL-3.0-only and has a matching LICENSE file", () => {
-  const pkg = readJson("fab-cli/package.json");
-  assert.equal(pkg.license, "GPL-3.0-only", "fab-cli/package.json license field must be GPL-3.0-only");
-  assert.ok(existsSync("fab-cli/LICENSE"), "fab-cli/LICENSE must exist");
-  const text = readFileSync("fab-cli/LICENSE", "utf8");
-  assert.match(text, /GNU GENERAL PUBLIC LICENSE/, "fab-cli/LICENSE must be GPL-3.0 text");
-  assert.match(text, /Version 3/, "fab-cli/LICENSE must be GPL version 3");
-});
+const COPYRIGHT_LINE =
+  "Copyright (c) 2026 Leonardo Marcelino Vieira (https://github.com/Zugruul/fab-cli)";
 
-for (const dir of ["fab-app", "pipeline", "manifest-schema"]) {
+for (const dir of [".", "fab-cli", "fab-app", "pipeline", "manifest-schema"]) {
   test(`${dir}/package.json declares MIT and has a matching LICENSE file`, () => {
     const pkg = readJson(`${dir}/package.json`);
     assert.equal(pkg.license, "MIT", `${dir}/package.json license field must be MIT`);
     assert.ok(existsSync(`${dir}/LICENSE`), `${dir}/LICENSE must exist`);
     const text = readFileSync(`${dir}/LICENSE`, "utf8");
-    assert.match(text, /MIT License/, `${dir}/LICENSE must be MIT text`);
+    assert.match(text, /^MIT License\n/, `${dir}/LICENSE must be MIT text`);
+    assert.ok(text.includes(COPYRIGHT_LINE), `${dir}/LICENSE must name the original repository`);
+    assert.match(text, /WITHOUT WARRANTY OF ANY KIND/, `${dir}/LICENSE must exclude warranty`);
+    assert.equal(text, readFileSync("LICENSE", "utf8"), `${dir}/LICENSE must equal the root LICENSE`);
   });
 }
 
-test("root LICENSE.md is a per-package pointer, not a repo-wide GPL claim", () => {
-  const text = readFileSync("LICENSE.md", "utf8");
-  assert.doesNotMatch(
-    text,
-    /GNU GENERAL PUBLIC LICENSE/,
-    "root LICENSE.md must not contain the full GPL text (that belongs to fab-cli/LICENSE only)",
-  );
-  for (const pkg of ["fab-cli", "fab-app", "pipeline", "manifest-schema"]) {
-    assert.match(text, new RegExp(pkg), `root LICENSE.md must mention ${pkg}`);
+test("fab-cli/package-lock.json names the same license as fab-cli/package.json", () => {
+  const lock = readJson("fab-cli/package-lock.json");
+  assert.equal(lock.packages[""].license, readJson("fab-cli/package.json").license);
+});
+
+// GitHub reads a second licence file at the root as an unknown licence, and then
+// it does not show MIT for the repository.
+test("the repository root has only one licence file", () => {
+  const files = readdirSync(".").filter((f) => /^(un)?licen[sc]e|^copying/i.test(f));
+  assert.deepEqual(files, ["LICENSE"]);
+});
+
+test("docs/LICENSE.md covers all packages, the older GPL-3.0 versions and the third-party parts", () => {
+  const text = readFileSync("docs/LICENSE.md", "utf8");
+  for (const part of [
+    "fab-cli",
+    "fab-app",
+    "pipeline",
+    "manifest-schema",
+    "GPL-3.0",
+    "Talishar",
+    "fab-cli/lore/",
+    "fab-cli/third_party/flesh-and-blood-cards",
+    "fab-cli/third_party/fab-rules/",
+    "fab-cli/docs/references/",
+    "Legend Story Studios",
+  ]) {
+    assert.ok(text.includes(part), `docs/LICENSE.md must mention ${part}`);
   }
-  assert.match(text, /GPL-3\.0/, "root LICENSE.md must note fab-cli's GPL-3.0-only license");
-  assert.match(text, /MIT/, "root LICENSE.md must note fab-app/pipeline's MIT license");
 });
 
-test("root package.json has no repo-wide license claim (private monorepo root)", () => {
-  const pkg = readJson("package.json");
-  assert.ok(
-    pkg.license === undefined || pkg.license === "SEE LICENSE IN LICENSE.md",
-    'root package.json license field must be absent or "SEE LICENSE IN LICENSE.md" (private, never published)',
-  );
-});
-
-test("GPL isolation: fab-app, pipeline, and manifest-schema must never depend on fab-cli (workspace or otherwise)", () => {
+// The app and the pipeline stay separate from the command-line tool: they start
+// it as a subprocess or read shared data files, never its code (SPEC-APP.md §6.7).
+test("Package separation: fab-app, pipeline, and manifest-schema must never depend on fab-cli (workspace or otherwise)", () => {
   const depFields = ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"];
   const forbidden = ["fab-cli", "fabrary-search"];
   for (const dir of ["fab-app", "pipeline", "manifest-schema"]) {
@@ -109,11 +117,11 @@ test("GPL isolation: fab-app, pipeline, and manifest-schema must never depend on
       for (const [name, spec] of Object.entries(deps)) {
         assert.ok(
           !forbidden.includes(name),
-          `${dir}/package.json ${field} must not depend on fab-cli (GPL isolation, App-Store-bound MIT packages)`,
+          `${dir}/package.json ${field} must not depend on fab-cli (package separation)`,
         );
         assert.ok(
           !forbidden.some((f) => String(spec).includes(f)),
-          `${dir}/package.json ${field}["${name}"] must not reference fab-cli in its spec (GPL isolation) — got "${spec}"`,
+          `${dir}/package.json ${field}["${name}"] must not reference fab-cli in its spec (package separation) — got "${spec}"`,
         );
       }
     }

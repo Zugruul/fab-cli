@@ -18,10 +18,10 @@ of `third_party/talishar`:
 `SearchSoul`, and a generic `SearchCardList()` (lines ~3-120) — each taking the same large set of
 optional filter params (`$type`, `$subtype`, `$maxCost`/`$minCost`, `$class`, `$talent`, `$pitch`,
 `$comboOnly`, `$hasWard`, etc., varying slightly per zone's relevant flags) and delegating the
-actual filtering to a shared `SearchInner()` (line 121). `SearchMultizone($player, $searches)`
-(line 1653) is the real entry point for the `"MYHAND:cost<2;type=AA&THEIRDISCARD:..."` mini-DSL
-referenced elsewhere in this brain and in card implementations: it `explode("&", ...)`s the string
-into per-zone union clauses, `explode(":", ...)` splits each into a zone name (`MYHAND`,
+actual filtering to a shared `SearchInner()` (line 121). `SearchMultizone()`
+(line 1653) is the real entry point for the search-string mini-DSL (zones with conditions)
+referenced elsewhere in this brain and in card implementations: it splits the string at `&`
+into per-zone union clauses, then splits each clause at `:` into a zone name (`MYHAND`,
 `THEIRDISCARD`, `MYCHAR`, etc.) and a `;`-separated `key=value` condition list, dispatches to the
 matching `Search{Zone}()` call, and unions the results. `MultiZoneIndices()` (`MZLogic.php` line
 ~816, backing the DQ verb of the same name — see [[tal-arch-decision-queue-await]]) wraps
@@ -32,14 +32,14 @@ items) before calling it, then deduplicates the result and returns `"PASS"` for 
 **`MZLogic.php`** (857 lines) converts between the two representations MultiZone results travel
 in: a `{ZONE}-{index}` positional target (e.g. `"MYHAND-3"`) and a `{ZONE}UID-{uniqueID}` stable
 target that survives zone reshuffling between when a card is chosen and when it's later acted on.
-`CleanTarget($player, $lastResult)` (line 736) takes a raw `{ZONE}-{index}` target and converts it
+`CleanTarget()` (line 736) takes a raw `{ZONE}-{index}` target and converts it
 to the UID form via a `switch` over the zone name (`LAYER`, `THEIRDISCARD`/`MYDISCARD`,
 `THEIRBANISH`/`MYBANISH`, `THEIRAURAS`/`MYAURAS`, `MYCHAR`/`THEIRCHAR`, `COMBATCHAIN`/
 `COMBATCHAINLINK`, `MYALLY`/`THEIRALLY`, `MYPERM`, `MYITEMS`/`THEIRITEMS`, `COMBATCHAINATTACKS`/
 `PASTCHAINLINK` passthrough), looking the object up in the live zone array and reading its unique
-ID off a fixed slot offset (e.g. `$char[$targetArr[1] + 11]` for `MYCHAR`). `CleanTargetToObject`
+ID at a fixed slot offset (e.g. offset 11 for `MYCHAR`). `CleanTargetToObject`
 (line 729) resolves a UID-form target straight to the live card/zone object via
-`GetZoneObject($player, $zone)->FindCardUID($uid)`. `CleanTargetToIndex($player, $target)` (line
+`GetZoneObject()` and its `FindCardUID()`. `CleanTargetToIndex()` (line
 814) does the reverse — UID form back to positional `{zone}-{index}` — passing numeric targets
 through unchanged (already an index) and stripping a trailing `UID` off the zone name before
 resolving.

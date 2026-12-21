@@ -296,6 +296,7 @@ and the gate stays network-off" reasoning as the iOS section above.
 
 ## License
 
-MIT (see `LICENSE`). Per the monorepo's GPL isolation rule (`../SPEC-APP.md` §6.7), fab-app
-must never declare a dependency on `fab-cli` in any form — enforced structurally by
+MIT (see `LICENSE`), like all packages in this repository. fab-app must never declare a dependency on
+`fab-cli` in any form (`../SPEC-APP.md` §6.7): the app stays separate from the command-line tool. This is
+enforced by
 `../scripts/workspace.test.mjs`.

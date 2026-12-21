@@ -34,9 +34,8 @@ on the port without a shared hardcoded constant.
 
 **Sibling-directory layout is load-bearing, not cosmetic**: `docker-compose.yml`'s
 `web-server.volumes` mounts `../Talishar-FE` into the container, and the card-image pipeline scripts
-assume `CardImages` is a sibling of `Talishar` too (`third_party/talishar/README.md`: "It's
-important... to have Talishar-FE and CardImages repositories located in the same directory as
-Talishar"). fab-cli's vendoring under `third_party/{talishar,talishar-fe,talishar-cardimages}`
+assume `CardImages` is a sibling of `Talishar` too (`third_party/talishar/README.md` asks for
+this layout). fab-cli's vendoring under `third_party/{talishar,talishar-fe,talishar-cardimages}`
 preserves this deliberately — don't nest or rename these directories.
 
 See [[tal-dev-bootstrap]] for setting this up from scratch and [[tal-dev-gotchas]] for known

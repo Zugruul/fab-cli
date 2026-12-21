@@ -23,8 +23,8 @@ This long-form narrative has six condensed, quick-lookup companions under `.clau
 
 - `.claude/talishar/architecture.md` — engine pipeline + state model, condensed from the sections
   below.
-- `.claude/talishar/card-recipe.md` — the self-sufficient card implementation recipe (full `Card`
-  class skeleton + hook signatures + ClassState dance), expanding on "Card Recipe: A Worked
+- `.claude/talishar/card-recipe.md` — the self-sufficient card implementation recipe (what each
+  `Card` hook does + links to the upstream code + ClassState dance), expanding on "Card Recipe: A Worked
   Example" below.
 - `.claude/talishar/decision-queue.md` — the full DQ verb list and Await function catalog, in more
   operational depth than "DecisionQueue & Await Async Model" below.
@@ -38,25 +38,29 @@ This long-form narrative has six condensed, quick-lookup companions under `.clau
 ## Engine Request Pipeline
 
 Every player action reaches the PHP backend as an HTTP request and flows through a fixed pipeline
-before a response is serialized back to the frontend. The backend's own `CLAUDE.md` documents this
-as: `ProcessInput.php` / `ProcessInputAPI.php` (validates and routes input) → `ParseGamestate.php`
-(loads state from `./Games/{gameName}/GameFile.txt`) → `GameLogic.php` / `CardLogic.php` / the
-per-type ability files (executes game rules) → `WriteGamestate.php` (persists state back to the
-file) → `GetNextTurn.php` → `BuildGameState.php` (serializes the JSON response) — cited at
-`` `third_party/talishar/CLAUDE.md` `` (its "Architecture" section) and confirmed directly:
+before a response is serialized back to the frontend. The steps are:
+
+1. `ProcessInput.php` or `ProcessInputAPI.php` checks the input.
+2. `ParseGamestate.php` reads the saved state of the game.
+3. `GameLogic.php`, `CardLogic.php` and the ability files for each card type apply the rules.
+4. `WriteGamestate.php` saves the new state.
+5. `GetNextTurn.php` answers the client. `BuildGameState.php` makes the JSON for it.
+
+The "Architecture" section of `` `third_party/talishar/CLAUDE.md` `` describes the same order, and the
+code confirms it:
 `` `third_party/talishar/ProcessInput.php` `` (lines 1–46) validates `gameName`, `playerID`,
 `authKey`, and `mode` as GET parameters before including `GameLogic.php`; `` `third_party/talishar/WriteGamestate.php` ``
 opens `./Games/{gameName}/gamestate.txt` with `flock(LOCK_EX)`, truncates and rewrites it, then
 calls `WriteGamestateCache()` to also populate the read-through cache (see "GameFile State Format
 & Lifecycle" below); `` `third_party/talishar/BuildGameState.php` `` line 7 defines
-`BuildGameStateResponse($gameName, $playerID, $authKey, ...)`, the function both `GetNextTurn.php`
+`BuildGameStateResponse()`, the function both `GetNextTurn.php`
 and the SSE endpoint call to serialize the outbound JSON.
 
 There are two delivery mechanisms for state back to the client:
 
-- `` `third_party/talishar/GetNextTurn.php` `` — a thin polling endpoint; its own header comment
-  says "the primary game state delivery mechanism is now SSE (`GetUpdateSSE.php`)... This endpoint
-  remains for backwards compatibility and fallback scenarios."
+- `` `third_party/talishar/GetNextTurn.php` `` — a thin polling endpoint. Its header comment
+  says that SSE is now the main way to send state, and that this file stays as a fallback for older
+  clients.
 - `` `third_party/talishar/GetUpdateSSE.php` `` — the live path (see "Frontend State Flow" below):
   a long-running `while (true)` loop that polls the gamestate cache every 50–150ms
   (`$sleepMs`, adaptive based on time since the last change) and pushes a `data:` SSE frame only
@@ -69,20 +73,19 @@ Game state is **file-based, not database-driven** (`` `third_party/talishar/CLAU
 `GameFile.txt`/`gamestate.txt`. The format is a flat, positional, `\r\n`-delimited text file: each
 line is one gamestate "slot" (player healths, per-player hand/deck/arsenal/pitch/banish/classState
 arrays, the combat chain, decision queue, layers, etc.), with array-valued slots space-joined via
-`implode(" ", ...)`. `` `third_party/talishar/WriteGamestate.php` `` builds this line-by-line (over
+PHP's `implode`. `` `third_party/talishar/WriteGamestate.php` `` builds this line-by-line (over
 90 explicit lines covering both players' zones, `$combatChain`, `$decisionQueue`, `$dqVars`,
 `$layers`, per-chain-link data appended dynamically by count, and JSON-encoded sub-blobs like
 `$p1CardTurnLog`/`$p1LifeHistory` for fields too structured for flat encoding).
 `` `third_party/talishar/ParseGamestate.php` `` is the inverse: `ParseGamestate()` (line 27)
-`explode("\r\n", ...)` the content and asserts `count($gamestateContent) < 60` as a corruption
-guard before unpacking each line back into the same globals.
+splits the content into lines and treats fewer than 60 lines as a sign of corruption before unpacking each line back into the same globals.
 
 Reads/writes are cache-fronted for performance: `WriteGamestate.php` calls
-`WriteGamestateCache($gameName, $content)` after the file write, and `ParseGamestate.php` reads
-via `ReadGamestateCache($gameName)` rather than the file directly on the hot path — backed by APCu
+`WriteGamestateCache()` after the file write, and `ParseGamestate.php` reads
+via `ReadGamestateCache()` rather than the file directly on the hot path — backed by APCu
 (`` `third_party/talishar/Libraries/CacheLibraries.php` `` lines 3–51: `apcu_fetch`/`apcu_store`
 wrap the gamestate read/write, falling back to plain file I/O when the `apcu` extension isn't
-loaded). The write path takes an exclusive file lock (`flock($handler, LOCK_EX)`) and logs (not
+loaded). The write path takes an exclusive file lock (`LOCK_EX`) and logs (not
 throws) on lock failure — "action not persisted" — so a lock contention degrades to a dropped
 write rather than a crash (`` `third_party/talishar/WriteGamestate.php` ``).
 
@@ -95,8 +98,8 @@ same positional format `WriteGamestate.php`/`ParseGamestate.php` read and write 
 
 A large share of engine logic is driven by the **Decision Queue** (DQ), which queues a sequence of
 operations to run as soon as they can, pending user input. `` `third_party/talishar/CardLogic.php` ``
-defines the primitives: `AddDecisionQueue($phase, $player, $parameter, $subsequent=0,
-$makeCheckpoint=0)` (line 286), `AddLayer($cardID, $player, $parameter, ...)` (line 269), and
+defines the primitives: `AddDecisionQueue()` (line 286; its optional fifth argument asks
+for an undo checkpoint), `AddLayer()` (line 269), and
 `ProcessDecisionQueue()` (line 333), which stashes the current turn phase into `$dqState` and
 calls `ContinueDecisionQueue()` to advance. DQs are **asynchronous**: a block of DQ calls followed
 by regular PHP code runs the regular code *first* — all queued DQs execute afterward — which is
@@ -115,27 +118,28 @@ card from its zone), `SETLAYERTARGET`, `ELSE` (conditional branch on a prior PAS
 
 **`Await`** (`` `third_party/talishar/DecisionQueue/AwaitEffects.php` ``) is a wrapper around DQs
 meant to remove the pain of tracking `$lastResult` manually. It uses a global associative array,
-`$dqVars`, to track named variables instead. Signature:
-`Await($player, $function, $returnName="LASTRESULT", $lastResultName="LASTRESULT",
-$subsequent=1, $final=false, $prepend=false, ...$args)`. `$function` is a string naming an
-`*Await`-suffixed function (by convention in `AwaitEffects.php`) or, if it matches a `cardID`,
-routes to that card object's `SpecificLogic()` — this replaces the old `SPECIFICCARD` DQ pattern.
-`$final=true` clears `$dqVars` after the last Await in a sequence so future Awaits don't read stale
-state. A representative chain, from `` `third_party/talishar/New Developer Guide.md` ``:
+`$dqVars`, to track named variables instead. The caller gives the player and the name of the
+function to run. Optional arguments set the name to store the result under, the name to read the
+previous result from, whether a failed step skips this one (yes by default), whether this is the last
+step, and whether to put the step at the front of the queue. Any further named arguments go to the
+function itself ([definition](https://github.com/Talishar/Talishar/blob/ffaa1d4450e586581511c3b6a01b9675a58e4dfe/DecisionQueue/AwaitEffects.php#L16)). The function name is that of an
+`*Await`-suffixed function (by convention in `AwaitEffects.php`). If it matches a `cardID`, the call
+goes to that card object's `SpecificLogic()` — this replaces the old `SPECIFICCARD` DQ pattern. The
+last step of a sequence clears `$dqVars`, so that later Awaits don't read stale state.
 
-```php
-Await($this->controller, "DeckTopCards", "cardIDs", number:$numRevealed, subsequent:false);
-Await($this->controller, "RevealCards");
-Await($this->controller, $this->cardID, mode:"choose_cards");
-Await($this->controller, "MultiChooseDeck", "indices");
-Await($this->controller, "MultiRemoveDeck", "cardIDs");
-Await($this->controller, "MultiAddHand");
-Await($this->controller, $this->cardID, mode:"deal_arcane", target:$target);
-Await($this->controller, "ShuffleDeck", final:true);
-```
+`` `third_party/talishar/New Developer Guide.md` `` has a representative chain
+([upstream example](https://github.com/Talishar/Talishar/blob/ffaa1d4450e586581511c3b6a01b9675a58e4dfe/New%20Developer%20Guide.md#L84)). The chain does these steps, in this order:
+
+1. Look at a number of cards from the top of the deck and store their IDs.
+2. Reveal those cards.
+3. Go to the card's own `SpecificLogic()` in a "choose cards" mode.
+4. Let the player choose from the deck cards, and store the choice.
+5. Take the chosen cards out of the deck and put them in the hand.
+6. Go to `SpecificLogic()` again, now in a "deal arcane damage" mode with a target.
+7. Shuffle the deck. This is the last step, so it also clears the stored variables.
 
 For "choose 1 of N" modal effects specifically, the established pattern (confirmed against a real
-merged PR — see "Card Recipe" below) combines a `BUTTONINPUT` DQ with `Await(..., final:true)` and
+merged PR — see "Card Recipe" below) combines a `BUTTONINPUT` DQ with a last-step `Await` and
 a `TRIGGER` layer so the chosen effect resolves through `ProcessTrigger()` rather than directly
 inside `SpecificLogic()`, keeping it correctly ordered on the stack
 (`` `third_party/talishar/CLAUDE.md` ``, "Modal Choose-1 Pattern"; `Talishar/Talishar#1370`).
@@ -149,8 +153,7 @@ a `Stack` class: `FindCardUID`, `FindCardSourceUID`, and friends scan `$layers` 
 strides of `LayerPieces()` elements per entry. Phase markers pushed onto this stack include
 `LAYER`, `PRELAYERS`, `TRIGGER`, `PRETRIGGER`, `ABILITY`, `MELD`, `RESUMETURN`, `ATTACKSTEP`, and
 `RESOLUTIONSTEP` — `` `third_party/talishar/CombatChain.php` `` lines 2007–2035 define
-`IsLayerStep()`, `IsAttackStep()` (`$Stack->FindCardID("ATTACKSTEP")`), `IsResolutionStep()`
-(`$Stack->FindCardID("RESOLUTIONSTEP")`), and `AfterDamage()` (true once `RESOLUTIONSTEP` or
+`IsLayerStep()`, `IsAttackStep()`, `IsResolutionStep()`, and `AfterDamage()` (true once `RESOLUTIONSTEP` or
 `FINALIZECHAINLINK` has been reached) by searching this same stack for those markers.
 
 **CombatChain resolution** (`` `third_party/talishar/CombatChain.php` ``, ~89KB, the single
@@ -159,9 +162,8 @@ effective power via `LinkBasePower()` (line ~2038): it starts from the card's ba
 then walks `$currentTurnEffects` and every prior chain link in `$ChainLinks` (a `ChainLinks`
 collection — `` `third_party/talishar/Classes/ChainLinks.php` ``) applying layer continuous
 buffs/debuffs card-by-card. A card object opts into this system via the base `Card` class hooks
-(`` `third_party/talishar/Classes/Card.php` `` lines 106–113): `CombatEffectActive($parameter,
-$defendingCard, $flicked)` — returns whether the effect currently applies to the attack on the
-chain — and `EffectPowerModifier($param, $attached)` — how much power to add when active. Per the
+(`` `third_party/talishar/Classes/Card.php` `` lines 106–113): `CombatEffectActive` — returns whether the effect currently applies to the attack on the
+chain — and `EffectPowerModifier` — how much power to add when active. Per the
 base class's default (`` `third_party/talishar/Classes/Card.php` ``), a layer continuous effect
 disappears once its chain link closes unless `IsCombatEffectPersistent()` is overridden to return
 true.
@@ -174,7 +176,7 @@ confirmed against a real merged PR that added one (`Talishar/Talishar#1370`, "Ad
 `$CS_NumLightningFlowDestroyed` ClassState variable"):
 
 1. **`` `third_party/talishar/Constants.php` ``** — declares the counter as a sequential global
-   index constant (`$CS_NumLightningFlowDestroyed = 116;`, immediately after the previous highest
+   index constant (`$CS_NumLightningFlowDestroyed` got number 116, immediately after the previous highest
    index), adds that variable to the `global` declaration list inside `ResetMainClassState()`
    (line ~673), and initializes it to `0` in the same function's body.
 2. **`` `third_party/talishar/MenuFiles/StartHelper.php` ``** — `initializePlayerState()` writes
@@ -183,13 +185,13 @@ confirmed against a real merged PR that added one (`Talishar/Talishar#1370`, "Ad
    space-joined string of literal zeros, one per constant; adding a constant means appending one
    more `0` to that literal string so the positional `ParseGamestate.php` unpacking stays aligned.
 3. **The trigger call site** — wherever the tracked event actually happens, call
-   `IncrementClassState($player, $CS_YourConstant)`. For `Talishar/Talishar#1370` this is
+   `IncrementClassState()` with the player and the new constant. For `Talishar/Talishar#1370` this is
    `` `third_party/talishar/AuraAbilities.php` ``'s `DestroyAura()`, which now increments the
-   counter whenever the destroyed aura's `cardID == "lightning_flow"`.
+   counter whenever the destroyed aura is `lightning_flow`.
 
-A fourth, read-only step — `GetClassState($player, $CS_YourConstant) > 0` — is how card logic later
+A fourth, read-only step — compare the result of `GetClassState()` with zero — is how card logic later
 *checks* the counter; it doesn't touch new files (`` `third_party/talishar/CardGetters.php `` line
-120's `GetPlayerClassState($player)` is the shared accessor both the getter and setter paths route
+120's `GetPlayerClassState()` is the shared accessor both the getter and setter paths route
 through, returning the correct one of `$mainClassState`/`$defClassState`/`$myClassState`/
 `$theirClassState` depending on whether the "main" gamestate view is currently built). The
 higher-level `` `third_party/talishar/Classes/ClassState.php` `` class wraps common named counters
@@ -213,8 +215,8 @@ resolution ability is a "choose 1 of 3" modal gated on the new
 `$CS_NumLightningFlowDestroyed` ClassState counter from the previous section. The PR's diff (`gh
 pr diff 1370 --repo Talishar/Talishar`) touches exactly:
 
-- `` `third_party/talishar/Constants.php` `` — adds the `$CS_NumLightningFlowDestroyed = 116`
-  constant and its `ResetMainClassState()` wiring.
+- `` `third_party/talishar/Constants.php` `` — adds the `$CS_NumLightningFlowDestroyed`
+  constant (number 116) and its `ResetMainClassState()` wiring.
 - `` `third_party/talishar/MenuFiles/StartHelper.php` `` — appends one more `0` to the starting
   ClassState line.
 - `` `third_party/talishar/AuraAbilities.php` `` — increments the counter inside `DestroyAura()`
@@ -223,60 +225,27 @@ pr diff 1370 --repo Talishar/Talishar`) touches exactly:
   class itself.
 - `` `third_party/talishar/CLAUDE.md` `` — the PR also documents the two generalizable patterns it
   introduces (the ClassState tracking recipe and the Modal Choose-1 / BUTTONINPUT+Await+Trigger
-  pattern) directly in the repo's own agent-guidance file, which is why both patterns are quoted
-  verbatim from that file elsewhere in this document.
+  pattern) directly in the repo's own agent-guidance file. This document describes both patterns in its
+  own words.
 
-The card class shape:
+**What the card class does** ([upstream class `astral_strike_red`](https://github.com/Talishar/Talishar/blob/ffaa1d4450e586581511c3b6a01b9675a58e4dfe/Classes/CardObjects/OMNCards.php#L760), in
+`` `third_party/talishar/Classes/CardObjects/OMNCards.php` ``):
 
-```php
-class astral_strike_red extends Card {
-  function __construct($controller) {
-    $this->cardID = "astral_strike_red";
-    $this->controller = $controller;
-  }
+- **On play** (`PlayAbility`): the class reads the ClassState counter. At zero, nothing happens.
+  Above zero, it queues the helper text, the three buttons and the mode display, then an `Await`
+  that is marked as the last one and points at the card itself.
+- **After the choice** (`SpecificLogic`): the class puts a `TRIGGER` layer on the stack and gives it
+  the chosen mode. It does not apply the mode there.
+- **When the layer resolves** (`ProcessTrigger`): one mode draws a card. The two other modes each
+  register a current-turn effect, with the card ID plus a suffix that names the mode.
+- **During combat** (`CombatEffectActive`, `EffectPowerModifier`): the first hook accepts both
+  suffixes. The second gives +2 power for the power suffix and nothing for the other.
+- **Go again** (`CurrentEffectGrantsGoAgain`): this hook answers yes only for the go-again suffix.
 
-  function PlayAbility($from, $resourcesPaid, $target = '-', $additionalCosts = '-', $uniqueID = '-1', $layerIndex = -1) {
-    global $CS_NumLightningFlowDestroyed;
-    if (GetClassState($this->controller, $CS_NumLightningFlowDestroyed) > 0) {
-      AddDecisionQueue("SETDQCONTEXT", $this->controller, "Choose a mode for " . CardLink($this->cardID));
-      AddDecisionQueue("BUTTONINPUT", $this->controller, "Draw_a_Card,Buff_Power,Go_Again");
-      AddDecisionQueue("SHOWMODES", $this->controller, $this->cardID, 1);
-      Await($this->controller, $this->cardID, final:true);
-    }
-    return "";
-  }
-
-  function SpecificLogic() {
-    global $dqVars;
-    AddLayer("TRIGGER", $this->controller, $this->cardID, additionalCosts:$dqVars["LASTRESULT"]);
-  }
-
-  function ProcessTrigger($uniqueID, $target = "-", $additionalCosts = "-", $from = "-") {
-    switch ($additionalCosts) {
-      case "Draw_a_Card": Draw($this->controller); break;
-      case "Buff_Power": AddCurrentTurnEffect($this->cardID . "-BUFF", $this->controller); break;
-      case "Go_Again": AddCurrentTurnEffect($this->cardID . "-GOAGAIN", $this->controller); break;
-    }
-  }
-
-  function CombatEffectActive($parameter = '-', $defendingCard = '', $flicked = false) {
-    return $parameter == "BUFF" || $parameter == "GOAGAIN";
-  }
-
-  function EffectPowerModifier($param, $attached = false) {
-    if ($param == "BUFF") return 2;
-    return 0;
-  }
-}
-```
-
-(condensed from `Talishar/Talishar#1370`'s actual diff — `astral_strike_red`, ~40 lines, added to
-`third_party/talishar/Classes/CardObjects/OMNCards.php`). This demonstrates three recipe patterns
-at once: the ClassState-gated modal (`BUTTONINPUT` + `Await(final:true)`), routing the modal
-resolution through a `TRIGGER` layer + `ProcessTrigger()` rather than resolving inline in
-`SpecificLogic()`, and **suffixed `CurrentTurnEffect` IDs** (`$this->cardID . "-BUFF"`) so one card
-can register multiple named layer-continuous effects that `CombatEffectActive`/
-`EffectPowerModifier` distinguish by their `$parameter`/`$param` suffix
+This demonstrates three recipe patterns at once: the ClassState-gated modal, the modal resolution
+through a `TRIGGER` layer + `ProcessTrigger()` rather than inline in `SpecificLogic()`, and
+**suffixed `CurrentTurnEffect` IDs**, so that one card can register multiple named layer-continuous
+effects that `CombatEffectActive`/`EffectPowerModifier` tell apart by their suffix
 (`` `third_party/talishar/CLAUDE.md` ``, "CurrentTurnEffect with Suffixed IDs"). A second real
 example of the same modal pattern is `Talishar/Talishar#1369` ("feat: implement Voltbound Duality
 (OMN077/078/079)"), which additionally demonstrates the `windup` dual-mode archetype (an
@@ -292,17 +261,17 @@ also summarized in `` `third_party/talishar/CLAUDE.md` `` "Card Implementation P
 `OnDefenseReactionResolveEffects`, `OnBlockResolveEffects`, `ProcessAbility`,
 `CanPlayAsInstant`/`CanActivateAsInstant`, and more — implement only the hooks a given card
 actually needs. To route into these from procedural engine code (for cards not yet fully migrated
-to the Card-object style), the pattern is `$card = GetClass($card, $player); if ($card != "-")
-$card->Method();` (`` `third_party/talishar/CardDictionary.php `` line 4597 defines `GetClass`,
-which returns `"-"` when no object exists for the given `cardID`).
+to the Card-object style), the engine asks `GetClass` for the card's object and calls the hook only
+when it gets one ([definition](https://github.com/Talishar/Talishar/blob/ffaa1d4450e586581511c3b6a01b9675a58e4dfe/CardDictionary.php#L4611), in
+`` `third_party/talishar/CardDictionary.php` ``). `GetClass` returns the text `"-"`, not `null`, when no
+class exists for the given `cardID`.
 
 ## API Surface Overview
 
 `third_party/talishar/APIs/` holds the frontend-facing REST endpoints — 46 files as of this
 writing (`ls third_party/talishar/APIs | wc -l`). They follow a shared shape: include
 `../HostFiles/Redirector.php` + `../Libraries/HTTPLibraries.php`, call `SetHeaders()` for CORS,
-decode `$_POST` from `json_decode(file_get_contents('php://input'), true)` (POST bodies are JSON,
-not form-encoded), and return a `stdClass` response JSON-encoded. Representative endpoints:
+read the POST body as JSON (it is not form-encoded), and return a `stdClass` response JSON-encoded. Representative endpoints:
 
 - `` `third_party/talishar/APIs/CreateGame.php` `` — starts a new game; accepts `deck`/`fabdb`
   (deckbuilder link), `format`, `visibility`, and a `deckTestMode` flag that starts a solo game
@@ -335,19 +304,17 @@ The FE opens one `EventSource` per active game in
 `` `third_party/talishar-fe/src/app/GameStateHandler.tsx` ``, pointed at
 `GetUpdateSSE.php?gameName=...&playerID=...&authKey=...`. Three named SSE event types are
 consumed: the default `message` event carries the full parsed game state; `typing` and `presence`
-carry ephemeral opponent-activity signals (replacing older polling endpoints — see the backend's
-own comment in `` `third_party/talishar/GetUpdateSSE.php` ``: "This replaces the old
-CheckOpponentTyping polling entirely"); and `hb` is a heartbeat with no payload, sent by the
+carry ephemeral opponent-activity signals (replacing an older polling endpoint, as a
+comment in `` `third_party/talishar/GetUpdateSSE.php` `` explains); and `hb` is a heartbeat with no payload, sent by the
 backend every 15s of otherwise-silent connection
-(`` `third_party/talishar/GetUpdateSSE.php` ``'s `if ($currentRealTime - $lastSendTime >= 15)`
-block) purely to keep the connection alive and let the FE's watchdog reset its clock.
+(`` `third_party/talishar/GetUpdateSSE.php` ``) purely to keep the connection alive and let the FE's watchdog reset its clock.
 
 On `message`, the raw JSON is passed through
 `` `third_party/talishar-fe/src/app/ParseGameState.ts` `` (613 lines) — a pure transform from the
 backend's wire shape into the FE's `GameState`/`Player`/`Card`/`CombatChainLink` model types
 (`` `third_party/talishar-fe/src/features/` ``), coercing loosely-typed fields (numeric strings,
-`0`/`1` flags) into real `number`/`boolean` values (e.g. `ParseCard()`'s `card.counters =
-input.counters ? Number(input.counters) : 0`). The result is dispatched into Redux via
+`0`/`1` flags) into real `number`/`boolean` values (for example, `ParseCard()` turns a missing counter value
+into zero). The result is dispatched into Redux via
 `receiveGameState` (`` `third_party/talishar-fe/src/features/game/GameSlice.ts `` line 947, the
 `receiveGameState` reducer case), which becomes the single source of truth React components
 subscribe to.
@@ -356,9 +323,8 @@ subscribe to.
 directly, not assumed from the PR's Summary text): on `EventSource.onerror`, a retry counter
 increments and the connection closes; if this is the very first error before any message has
 arrived, it retries once quickly (500ms) as a transient-page-load recovery; otherwise it backs off
-exponentially — `Math.min(500 * 2^retryCount, 5000)` ms — up to `MAX_RETRIES = 5`, after which it
-falls back to a fixed 10s retry interval and surfaces a "Connection to game server lost.
-Reconnecting..." toast once. **Staleness watchdog:** a `setInterval` polling every 10s compares
+exponentially — from a 500ms base, doubled each time, with a 5s maximum — up to `MAX_RETRIES = 5`, after which it
+falls back to a fixed 10s retry interval and shows one message that the connection is lost. **Staleness watchdog:** a `setInterval` polling every 10s compares
 `Date.now()` against the last-received-event timestamp (`lastEventTimeRef`, updated by every
 `message`/`typing`/`presence`/`hb` event) and forces a reconnect if more than **45000ms (45s)** has
 elapsed since anything was received — independent of the `onerror` path, so a silently-hung
@@ -421,8 +387,8 @@ below for the one place these two docs' port claims used to diverge and no longe
 
 Sibling-directory layout is load-bearing, not cosmetic: `docker-compose.yml`'s `web-server.volumes`
 mounts `../Talishar-FE` into the container, and the card-image pipeline scripts assume `CardImages`
-is a sibling of `Talishar` too (`` `third_party/talishar/README.md` ``: "It's important... to have
-Talishar-FE and CardImages repositories located in the same directory as Talishar"). fab-cli's own
+is a sibling of `Talishar` too (`` `third_party/talishar/README.md` `` asks for this layout).
+fab-cli's own
 vendoring under `third_party/{talishar,talishar-fe,talishar-cardimages}` preserves this sibling
 relationship (see `scripts/talishar-bootstrap.sh` and `CLAUDE.md`'s "Vendoring layout").
 
@@ -464,7 +430,7 @@ never acted on.
   reproducible against the current vendored clone.** As of this research pass,
   `` `third_party/talishar/README.md` `` contains no port number at all (it defers to Docker/
   Google-Docs links), and `` `third_party/talishar/CLAUDE.md` `` already states the correct
-  **8080** (`"Ports: Web: 8080, PhpMyAdmin: 5001, Redis: 6382, Xdebug: 9003"`), matching
+  **8080** in its list of ports, matching
   `` `third_party/talishar/docker-compose.yml` ``'s `ports: ["8080:80"]` and
   `` `third_party/talishar-fe/vite.config.mts` ``'s `devPort` default of `'8080'`. The original
   8000-vs-8080 discrepancy (SPEC-TALISHAR.md §5, verified 2026-07-18 against merged PRs #1370/

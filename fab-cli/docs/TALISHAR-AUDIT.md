@@ -77,7 +77,7 @@ shape would need a partial-update variant the FE's `ParseGameState.ts`/`GameSlic
 merge — a much bigger change than this audit's scope, and would need care to preserve the
 client's `preserveIdentities()` invariant instead of duplicating it server-side. A smaller,
 lower-risk step: memoize `IsPlayable()`'s per-card result within a single
-`BuildGameStateResponse()` call when the same `($cardID, $phase, $from, $index)` tuple is queried
+`BuildGameStateResponse()` call when the same combination of card, phase, origin and index is queried
 more than once in the same request (grep shows call sites beyond the hand loop that may re-derive
 the same fact) — reduces redundant work without touching the wire protocol.
 
@@ -89,7 +89,7 @@ the same fact) — reduces redundant work without touching the wire protocol.
 
 1. **Load-bearing**: `third_party/talishar/Libraries/SHMOPLibraries.php`'s `WriteGamestateCache()`
    (line 38) / `ReadGamestateCache()` (line 71) use POSIX shared memory (`shmop_*`) keyed by
-   `GamestateID($name) = $name + 1000000` (line 133), with a hand-rolled seqlock: a 16-byte odd/even
+   `GamestateID()`, the game name plus one million (line 133), with a hand-rolled seqlock: a 16-byte odd/even
    sequence header written before and after the payload, and `ReadGamestateCache()` retries up to
    10 times with a 1ms sleep if it observes an odd (write-in-progress) or mismatched sequence
    number — correctly avoids torn reads under concurrent access. `WriteGamestate.php` calls
@@ -100,8 +100,8 @@ the same fact) — reduces redundant work without touching the wire protocol.
    [[tal-arch-gamefile-lifecycle]]/`docs/TALISHAR-ARCHITECTURE.md`'s "GameFile State Format &
    Lifecycle" section.
 2. **Dead code paying live cost**: `third_party/talishar/Libraries/CacheLibraries.php` implements
-   a second, APCu-backed gamestate cache — `GetCachedGamestate()` (line 38, doc comment claims
-   "Expected impact: 30-40% latency reduction on GetNextTurn") and `InvalidateGamestateCache()`
+   a second, APCu-backed gamestate cache — `GetCachedGamestate()` (line 38, doc comment promises
+   a latency gain of about a third for `GetNextTurn`) and `InvalidateGamestateCache()`
    (line 61). A repo-wide grep for `GetCachedGamestate` finds **zero call sites** — nothing ever
    reads from this APCu cache. `InvalidateGamestateCache()`, however, **is** called: 3 times per
    player action in `third_party/talishar/ProcessInput.php` (lines 189, 226, 275 — one per
@@ -156,8 +156,7 @@ SSE-aware config (its own comments explain the reasoning, confirmed by reading t
 gzip (`mod_deflate`) is turned on for `application/json` (line 14) because Debian's default
 `deflate.conf` doesn't compress JSON, so API responses (`GetNextTurn.php` and the REST `APIs/`)
 were shipping uncompressed — but `text/event-stream` is deliberately **excluded** from
-compression (comment at lines 11–12: "compressing SSE can buffer events and break real-time
-delivery"), which is the correct call for a long-lived streaming response. Separately, prefork
+compression (the comment at lines 11–12 says that compression can hold events back), which is the correct call for a long-lived streaming response. Separately, prefork
 MPM's `MaxRequestWorkers`/`ServerLimit` are raised from Debian's default of 150 to 250 (lines
 25–27), with the file's own comment explaining why: `GetUpdateSSE.php` holds one Apache worker
 per connected client for the entire game (every open `EventSource` occupies a worker the whole
@@ -203,7 +202,7 @@ per-field coercions (`Number(...)`, `String(...)`, `Boolean(...)`) with no neste
 card list, and a repo-wide grep of the file finds only 3 `.map`/`.filter`/`.forEach` call sites
 total — no O(n²)-shaped loop was found. The file already carries evidence of prior perf tuning: a
 comment at the top (`third_party/talishar-fe/src/app/ParseGameState.ts` lines 9–10) notes a regex
-was "hoisted out... this used to be allocated fresh on every single poll/SSE push."
+was moved out of the function, so that it is no longer made again for each message.
 
 The heavier, intentional cost lives in `third_party/talishar-fe/src/utils/PreserveIdentities.ts`'s
 `preserveIdentities()` (line 14), called from `mergeReceivedGameState()`
@@ -214,8 +213,8 @@ element-by-element and key-by-key) comparing `next` against `prev`, only allocat
 container when something inside actually differs — a full O(payload size) tree walk paid on every
 push, in exchange for referential stability so React's `useAppSelector` doesn't re-render
 components whose data didn't change. This is explained and justified in the file's own doc
-comment (lines 1–13): without it, every zone array gets a new identity on every push "even when
-nothing in it changed, which makes every subscribed component re-render ~20x/min for no reason."
+comment (lines 1–13): without it, every zone array gets a new identity on every push, also when
+its content is the same, and each subscribed component renders again without need.
 
 **No issue found.** This is a deliberate, well-reasoned tradeoff (pay a full-tree walk to avoid
 much more expensive unnecessary React re-renders), it's O(n) not O(n²), and — per the "SSE update
@@ -228,7 +227,7 @@ optimization applied. Nothing here rises to a rankable finding.
 
 **Evidence**: the normal-path write is confirmed single: `third_party/talishar/ProcessInput.php`
 includes `WriteGamestate.php` exactly once on the standard (non-rematch) request path (line 266,
-gated by `if (!$skipWriteGamestate)` at line 264), preceded by `DoGamestateUpdate()`. This matches
+gated by the `$skipWriteGamestate` flag at line 264), preceded by `DoGamestateUpdate()`. This matches
 [[tal-arch-gamefile-lifecycle]]'s documented lock-then-write-then-cache flow (flock `LOCK_EX`,
 truncate+rewrite, then `WriteGamestateCache()`), already covered in `docs/TALISHAR-ARCHITECTURE.md`
 — not re-derived here.
@@ -321,7 +320,7 @@ the game frame/turn in requests?") without confirming it was ever implemented.
 describes, but it's never wired to the backend. `third_party/talishar-fe/src/features/game/GameSlice.ts`'s
 `playCard` thunk (lines 183–216) builds its request with both a per-call idempotency key
 (`commandId: createCommandId()`, line 204, a `crypto.randomUUID()`) and an optimistic-concurrency
-token (`expectedRevision: String(game.gameDynamicInfo.lastUpdate ?? 0)`, line 203) — exactly the
+token (`expectedRevision`, line 203, made from the last update number) — exactly the
 "track what frame/turn the request is for" mechanism #183's own thread called for. The same two
 fields are sent by `submitButton` (lines 234–235) and a third thunk (lines 272–273). But a
 repo-wide grep of the **entire vendored backend** (`grep -rn "commandId\|expectedRevision"

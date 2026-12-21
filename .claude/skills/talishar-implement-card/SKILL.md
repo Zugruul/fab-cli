@@ -221,8 +221,8 @@ pipeline step" section for the full rationale, and SPEC-TALISHAR.md §8.4, §10 
    concurrency in its main loop) — confirm any concurrency stays ≤2 concurrent CDN requests
    against `cards.fabtcg.com`; don't add parallelism to raise it.
 3. **Only if the card is a reprint needing translated-collection art variants**, also run
-   `generateTranslatedCollections.js` (README: "Use this script when a new reprint set like
-   History Pack is released") on the same branch. This is conditional, not unconditional — most
+   `generateTranslatedCollections.js` (its README says that it is for new reprint sets, such as
+   a History Pack) on the same branch. This is conditional, not unconditional — most
    cards are not reprints; explicitly record in the dossier whether this step ran or was skipped
    and why, rather than silently assuming either way.
 4. **On a branch of `third_party/talishar-fe`'s own fork** (`origin` =

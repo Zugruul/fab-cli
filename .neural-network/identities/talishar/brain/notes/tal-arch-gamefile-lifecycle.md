@@ -11,15 +11,15 @@ Talishar's game state is **file-based, not database-driven** (per `third_party/t
 "Project Overview"). Each running game gets `./Games/{gameName}/GameFile.txt`/`gamestate.txt`: a
 flat, positional, `\r\n`-delimited text file where each line is one gamestate "slot" (per-player
 health/hand/deck/arsenal/pitch/banish/ClassState arrays, the combat chain, decision queue, layers,
-etc.), with array-valued slots space-joined via `implode(" ", ...)`.
+etc.), with array-valued slots space-joined via PHP's `implode`.
 
 - **Write**: `third_party/talishar/WriteGamestate.php` builds this line-by-line — over 90 explicit
   lines covering both players' zones, `$combatChain`, `$decisionQueue`, `$dqVars`, `$layers`, plus
   per-chain-link data appended dynamically by count, and JSON-encoded sub-blobs for fields too
   structured for flat encoding (e.g. `$p1CardTurnLog`, `$p1LifeHistory`).
 - **Read**: `third_party/talishar/ParseGamestate.php`'s `ParseGamestate()` (line 27) does the
-  inverse — `explode("\r\n", ...)`s the content and asserts `count($gamestateContent) < 60` as a
-  corruption guard before unpacking each line back into the same globals.
+  inverse — splits the content into lines and treats fewer than 60 lines as a sign of
+  corruption before unpacking each line back into the same globals.
 
 Because this format is strictly **positional**, adding a new flat-encoded slot (e.g. a new
 ClassState counter — see [[tal-arch-classstate]]/[[tal-recipe-classstate-counter]]) requires keeping
@@ -28,15 +28,15 @@ every writer and reader in lockstep on slot count/order, not just adding a field
 Neither read nor write hits disk directly on the hot path — both are cache-fronted, but **not by
 APCu**: the real hot-path cache is a `shmop` (System V shared memory) seqlock in
 `third_party/talishar/Libraries/SHMOPLibraries.php`. `WriteGamestate.php` line 132 calls
-`WriteGamestateCache($gameName, $gamestateContent)` after the file write (defined
+`WriteGamestateCache()` after the file write (defined
 `SHMOPLibraries.php` line 54: opens a dynamically-sized shmop segment keyed by
-`GamestateID($name)` = `$name + 1000000`, writes a 16-byte odd/even sequence-number header before
+`GamestateID()`, the game name plus a fixed offset of one million, writes a 16-byte odd/even sequence-number header before
 and after the payload as a seqlock); `ParseGamestate.php` (lines 48, 567, 609) calls
-`ReadGamestateCache($gameName)` (`SHMOPLibraries.php` line 87: retries up to 10 times with a 1ms
+`ReadGamestateCache()` (`SHMOPLibraries.php` line 87: retries up to 10 times with a 1ms
 sleep if it catches an odd/torn sequence number, falling back to a raw-serialized read for
 segments written before the seqlock header existed). `Libraries/CacheLibraries.php`'s APCu-backed
-`GetCachedGamestate()`/`InvalidateGamestateCache()` (its own header comment even claims "30-40%
-latency reduction on GetNextTurn") have **zero call sites anywhere in the codebase** outside their
+`GetCachedGamestate()`/`InvalidateGamestateCache()` (its own header comment even promises
+a latency gain of about a third for `GetNextTurn`) have **zero call sites anywhere in the codebase** outside their
 own definitions (verified: `grep -rn "GetCachedGamestate\b" third_party/talishar` matches only the
 definition file) — this is dead/aspirational code, not the actual gamestate cache path. APCu *is*
 genuinely used in `CacheLibraries.php`, but for an unrelated, narrower purpose:
@@ -53,7 +53,7 @@ read/write-through cache `ParseGamestate()`/`WriteGamestate()` use, and (c) APCu
 narrow spectator-presence cache that never touches gamestate content. This is a **different**
 shmop structure from the fixed 128-byte per-game metadata row also in `SHMOPLibraries.php` — see
 [[tal-arch-shmop-cache-row]] for that one (same keying-by-game-name pattern, unrelated purpose and
-size). Writes take an exclusive lock (`flock($handler, LOCK_EX)`) and **log rather than throw** on
+size). Writes take an exclusive lock (`LOCK_EX`) and **log rather than throw** on
 lock failure — "action not persisted" — so contention degrades to a dropped write, not a crash.
 
 Game creation seeds the initial file: `third_party/talishar/MenuFiles/StartHelper.php`'s

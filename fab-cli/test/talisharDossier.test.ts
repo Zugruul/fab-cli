@@ -94,7 +94,7 @@ describe("formatDossier", () => {
       {
         note: "tal-recipe-base-card",
         reason:
-          'contains the exact on-hit TRIGGER->ProcessTrigger draw-a-card branch (case "Draw_a_Card": Draw($this->controller);) that Snatch\'s single-mode hit trigger needs, even though the full skeleton also carries an unrelated modal gate.',
+          "contains the exact on-hit TRIGGER->ProcessTrigger draw-a-card branch (one of the modes makes the controller draw) that Snatch's single-mode hit trigger needs, even though the full skeleton also carries an unrelated modal gate.",
       },
     ],
     imageReference: "https://cardvault.fabtcg.com/card/snatch-1/",

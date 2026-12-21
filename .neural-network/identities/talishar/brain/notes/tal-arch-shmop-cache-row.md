@@ -48,8 +48,8 @@ budget-sensitive logic to this row should NOT treat pieces 17/18 as available or
 verify against all four call-site groups above before touching either piece.
 
 Note: this cache row is a DIFFERENT structure from the gamestate-content shmop segment
-(see [[tal-arch-gamefile-lifecycle]]) — same keying-by-game-name pattern (`GamestateID($name)` =
-`$name + 1000000` for the gamestate segment vs. the raw `$name` for this metadata row), but this
+(see [[tal-arch-gamefile-lifecycle]]) — same keying-by-game-name pattern (the game
+name plus one million for the gamestate segment vs. the name itself for this metadata row), but this
 one holds small per-game metadata pieces, not the serialized gamestate itself. See also
 [[tal-arch-request-pipeline]] for how pieces 1 (revision) and 19/20 (commandId hashes) are used by
 the local branch's concurrency guard.

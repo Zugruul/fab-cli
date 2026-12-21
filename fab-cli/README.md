@@ -487,3 +487,18 @@ fab-cli fabtcg coverage <slug> [--round <n|final>] [--field] [--decklists] [--pl
 fab-cli price-comparison card <name> [--csv [file]] [--refresh] [--currency usd|eur]
 fab-cli price-comparison export [--set <name...>] [--out <dir>] [--refresh] [--currency usd|eur]
 ```
+
+---
+
+## Licence
+
+`fab-cli` is under the [MIT licence](LICENSE), like all packages in this repository.
+
+- You can use, copy, change, share and sell the software for free.
+- Each copy or fork must keep the copyright line and the licence text. The copyright line leads to the
+  original repository.
+- There is no warranty. The author is not liable for how you use the software.
+
+MIT does not cover the parts that come from other people, such as the game's texts and pictures and the
+submodules. Versions before the change to MIT stay under GPL-3.0. See
+[`docs/LICENSE.md`](../docs/LICENSE.md) for both.

@@ -56,8 +56,7 @@ published **8080**. See `frontend.md` for the state-flow side of this connection
 
 `docker-compose.yml`'s `web-server.volumes` mounts `../Talishar-FE` into the container, and the
 card-image pipeline scripts assume `CardImages` is a sibling of `Talishar` too
-(`` `third_party/talishar/README.md` ``: "It's important... to have Talishar-FE and CardImages
-repositories located in the same directory as Talishar"). Don't nest or rename
+(`` `third_party/talishar/README.md` `` asks for this layout). Don't nest or rename
 `third_party/{talishar,talishar-fe,talishar-cardimages}` — `scripts/talishar-bootstrap.sh` and
 `CLAUDE.md`'s "Vendoring layout" preserve this relationship deliberately.
 

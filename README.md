@@ -36,14 +36,15 @@ Quick health check on an already-set-up clone: `.neural-network/project.local.ya
 exists and `python3 $DS/plugins/spec-workflow/scripts/remote-compute.py list`
 shows your machine — if either is missing, run the skill.
 
-## Licensing
+## Licence
 
-This is a monorepo with **per-package licensing** — there is no single repo-wide license:
+All packages in this repository are under the [MIT licence](LICENSE).
 
-- `fab-cli` — GPL-3.0-only
-- `fab-app` — MIT
-- `pipeline` — MIT
+- You can use, copy, change, share and sell the software for free.
+- Each copy or fork must keep the copyright line and the licence text. The copyright line leads to the
+  original repository.
+- There is no warranty. The author is not liable for how you use the software.
 
-See [`LICENSE.md`](LICENSE.md) for the full breakdown and the GPL-isolation rule that keeps the
-MIT, App-Store-bound packages (`fab-app`, `pipeline`) free of any dependency on the GPL-3.0
-`fab-cli` package.
+MIT does not cover the parts that come from other people, such as the game's texts and pictures and the
+submodules. Versions of `fab-cli` before the change to MIT stay under GPL-3.0. See
+[`docs/LICENSE.md`](docs/LICENSE.md) for both.

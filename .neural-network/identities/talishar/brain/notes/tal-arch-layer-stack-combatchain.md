@@ -14,8 +14,7 @@ that `WriteGamestate.php`/`ParseGamestate.php` persist (see [[tal-arch-gamefile-
 of `LayerPieces()` elements per entry. Phase markers pushed onto this stack include `LAYER`,
 `PRELAYERS`, `TRIGGER`, `PRETRIGGER`, `ABILITY`, `MELD`, `RESUMETURN`, `ATTACKSTEP`, and
 `RESOLUTIONSTEP` — `third_party/talishar/CombatChain.php` lines 2007–2035 define `IsLayerStep()`,
-`IsAttackStep()` (`$Stack->FindCardID("ATTACKSTEP")`), `IsResolutionStep()`
-(`$Stack->FindCardID("RESOLUTIONSTEP")`), and `AfterDamage()` (true once `RESOLUTIONSTEP` or
+`IsAttackStep()`, `IsResolutionStep()`, and `AfterDamage()` (true once `RESOLUTIONSTEP` or
 `FINALIZECHAINLINK` has been reached) by searching this same stack.
 
 **CombatChain resolution** (`third_party/talishar/CombatChain.php`, ~89KB — the largest
@@ -28,9 +27,9 @@ card-by-card.
 A card opts into this system via two base `Card` class hooks
 (`third_party/talishar/Classes/Card.php` lines 106–113):
 
-- **`CombatEffectActive($parameter, $defendingCard, $flicked)`** — whether the effect currently
+- **`CombatEffectActive`** — whether the effect currently
   applies to the attack on the chain.
-- **`EffectPowerModifier($param, $attached)`** — how much power to add when active.
+- **`EffectPowerModifier`** — how much power to add when active.
 
 By the base class's default, a layer continuous effect disappears once its chain link closes unless
 `IsCombatEffectPersistent()` is overridden to return `true`. Several real, distinct implementation
